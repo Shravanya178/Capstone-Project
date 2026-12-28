@@ -137,6 +137,7 @@ def health_check() -> Dict[str, Any]:
     return {
         "status": "healthy",
         "service": "breast_cancer_cdss_backend",
+        "default_password": auth.PASSWORD == auth.DEFAULT_PASSWORD,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "modules": {
             "ingestion": "operational",

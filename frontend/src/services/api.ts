@@ -12,7 +12,7 @@ export interface IncomingReport {
 }
 export interface Activity { at: string; who: string; action: string; case_id: string }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
 
 export class ApiError extends Error {
   status: number;
@@ -66,6 +66,10 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 }
 
 export const CdssApi = {
+  async health(): Promise<{ status: string; default_password?: boolean }> {
+    return request("/health");
+  },
+
   async getCapabilities(): Promise<any> {
     return request("/api/v1/capabilities");
   },

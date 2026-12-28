@@ -28,8 +28,9 @@ USERS = {
     "diagnostics": {"name": "Diagnostics Desk", "role": DIAGNOSTICS},
 }
 
-PASSWORD = os.environ.get("CDSS_DEMO_PASSWORD", "demo-2026")
-SECRET = os.environ.get("CDSS_SECRET", secrets.token_hex(32)).encode()
+DEFAULT_PASSWORD = "demo-2026"
+PASSWORD = os.environ.get("CDSS_DEMO_PASSWORD") or DEFAULT_PASSWORD
+SECRET = (os.environ.get("CDSS_SECRET") or secrets.token_hex(32)).encode()
 SESSION_SECONDS = 8 * 3600
 
 

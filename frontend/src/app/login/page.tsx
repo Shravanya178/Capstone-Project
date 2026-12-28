@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { CdssApi } from "../../services/api";
@@ -24,6 +24,17 @@ export default function SignIn() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [hint, setHint] = useState("");
+
+  // Contacting the server early also wakes a free host that has gone to sleep.
+  useEffect(() => {
+    const slow = setTimeout(() => setHint("The server is waking up. This can take a minute."), 3000);
+    CdssApi.health()
+      .then((h) => setHint(h.default_password ? "Demonstration accounts. Password for both: demo-2026" : "Demonstration accounts. Ask the project team for the password."))
+      .catch(() => setHint("The server cannot be reached right now, so sign-in will not work."))
+      .finally(() => clearTimeout(slow));
+    return () => clearTimeout(slow);
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -64,7 +75,7 @@ export default function SignIn() {
           </label>
           <button className="btn-solid mt-3 w-full py-3" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
           {error && <p role="alert" className="mt-3 text-sm text-stop">{error}</p>}
-          <p className="mt-4 text-center text-xs text-quiet">Demonstration accounts. Password for both: <span className="font-mono">demo-2026</span></p>
+          <p role="status" className="mt-4 min-h-4 text-center text-xs text-quiet">{hint}</p>
         </div>
       </form>
     </main>

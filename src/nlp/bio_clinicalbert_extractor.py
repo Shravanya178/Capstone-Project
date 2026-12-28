@@ -12,12 +12,17 @@ for ER, PR, HER2, Nottingham Grade, and Histologic Subtypes.
 from typing import List, Dict, Any, Optional
 import os
 import uuid
-import torch
-from transformers import AutoTokenizer, AutoModelForSequenceClassification, AutoModel
 
 from src.nlp.text_preprocessor import ClinicalTextPreprocessor
 from src.nlp.rule_extractor import ClinicalRuleExtractor
 from src.nlp.prepare_finetuning_data import LABEL_TO_ID, ID_TO_LABEL
+
+
+def _load_libraries() -> None:
+    """PyTorch is large and only the classifier needs it, so a server without the weights never loads it."""
+    global torch, AutoTokenizer, AutoModelForSequenceClassification, AutoModel
+    import torch
+    from transformers import AutoModel, AutoModelForSequenceClassification, AutoTokenizer
 
 
 class BioClinicalBERTExtractor:
@@ -33,7 +38,7 @@ class BioClinicalBERTExtractor:
     CLASSIFIED_CONCEPTS = ("er_status", "her2_status", "histologic_grade", "histologic_diagnosis")
 
     def __init__(self, use_gpu: bool = False, load_weights: bool = True):
-        self.device = torch.device("cuda" if use_gpu and torch.cuda.is_available() else "cpu")
+        self.device = None
         self.tokenizer = None
         self.model = None
         self.is_finetuned = False
@@ -41,6 +46,8 @@ class BioClinicalBERTExtractor:
 
         if load_weights:
             try:
+                _load_libraries()
+                self.device = torch.device("cuda" if use_gpu and torch.cuda.is_available() else "cpu")
                 # 1. Prioritize fine-tuned weights from models_cache
                 if os.path.isdir(self.FINETUNED_DIR) and (
                     os.path.isfile(os.path.join(self.FINETUNED_DIR, "model.safetensors"))
