@@ -12,7 +12,7 @@ export const Mark = ({ compact = false }: { compact?: boolean }) => (
       <circle cx="11" cy="11" r="10" fill="none" stroke="currentColor" strokeWidth="1.5" />
       <ellipse cx="12.5" cy="9.5" rx="5" ry="4.2" fill="#43339B" />
     </svg>
-    <span className={compact ? "hidden sm:inline" : ""}>OncoSupport</span>
+    <span className={compact ? "hidden sm:inline" : ""}>OncoCare</span>
   </span>
 );
 
@@ -34,7 +34,7 @@ export default function AppBar() {
   return (
     <header className="no-print sticky top-0 z-40 border-b border-line bg-paper/90 backdrop-blur">
       <div className="wrap flex min-h-16 flex-wrap items-center gap-x-3 gap-y-1 py-2 sm:gap-x-6">
-        <Link href="/" aria-label="OncoSupport home"><Mark compact /></Link>
+        <Link href="/" aria-label="OncoCare home"><Mark compact /></Link>
         {full && <nav className="order-last flex w-full flex-wrap gap-1 lg:order-none lg:w-auto lg:flex-1" aria-label="Main">
           {NAV.map(([name, href]) => {
             const on = path === href || path.startsWith(href + "/");

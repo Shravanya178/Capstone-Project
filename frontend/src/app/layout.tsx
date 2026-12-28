@@ -5,7 +5,7 @@ import "@fontsource/atkinson-hyperlegible-mono/600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "OncoSupport: explainable breast cancer decision support",
+  title: "OncoCare: explainable breast cancer decision support",
   description: "Rule-based clinical decision support that reads a pathology report and shows its reasoning.",
 };
 

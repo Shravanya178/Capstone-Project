@@ -23,7 +23,7 @@ from src.api.service import CDSSService
 from src.integration.table_ingestion import assess_table
 
 app = FastAPI(
-    title="Breast Cancer Clinical Decision Support System (CDSS) API",
+    title="OncoCare API: Breast Cancer Clinical Decision Support",
     description="Research-oriented, explainable, clinician-in-the-loop decision-support backend.",
     version="1.0.0",
 )

@@ -1,4 +1,4 @@
-# OncoSupport UI redesign plan
+# OncoCare UI redesign plan
 
 ## Idea
 
