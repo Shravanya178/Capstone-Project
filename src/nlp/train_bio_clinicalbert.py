@@ -179,6 +179,8 @@ def train_bio_clinicalbert(
             scheduler.step()
 
             total_train_loss += loss.item()
+            if step % 25 == 0:
+                print(f"  epoch {epoch} step {step}/{len(train_loader)} loss {loss.item():.4f}", flush=True)
 
         avg_train_loss = total_train_loss / len(train_loader)
 
@@ -259,7 +261,27 @@ def train_bio_clinicalbert(
         zero_division=0,
     )
 
+    # One overall figure hides two things: how each source scores, and how much of the
+    # test set repeats a sentence the model already saw in training.
+    def score(indices: List[int]) -> Dict[str, Any]:
+        hits = sum(test_preds[i] == test_labels[i] for i in indices)
+        return {"examples": len(indices), "accuracy": round(hits / len(indices), 4) if indices else None}
+
+    seen = {str(x["text"]).lower() for x in train_data}
+    by_source = {
+        source: score([i for i, x in enumerate(test_data) if x["source_dataset"] == source])
+        for source in sorted({x["source_dataset"] for x in test_data})
+    }
+
     test_metrics = {
+        "split_sizes": {"train": len(train_data), "validation": len(val_data), "test": len(test_data)},
+        "examples_by_source": data["metadata"].get("examples_by_source", {}),
+        "patients": data["metadata"].get("unique_patients"),
+        "test_by_source": by_source,
+        "test_unseen_wording": score([i for i, x in enumerate(test_data) if str(x["text"]).lower() not in seen]),
+        "epochs": epochs,
+        "max_length": max_length,
+        "learning_rate": learning_rate,
         "accuracy": round(float(test_acc), 4),
         "weighted_precision": round(float(test_prec_w), 4),
         "weighted_recall": round(float(test_rec_w), 4),

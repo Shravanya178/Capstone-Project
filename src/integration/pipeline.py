@@ -12,6 +12,7 @@ from typing import Dict, Any, List, Optional
 import os
 import json
 
+from src.biomarkers.staging_assessor import AJCCStagingAssessor
 from src.ingestion.tcia_breast_diagnosis_loader import TCIABreastDiagnosisLoader
 from src.ingestion.ispy1_loader import ISPY1Loader
 from src.ingestion.breastpathq_loader import BreastPathQLoader
@@ -57,7 +58,13 @@ class CDSSPipeline:
             safety_assessment=safety_assessment,
         )
 
+        extent = patient_profile.get("clinical_extent", {})
+        staging = AJCCStagingAssessor.evaluate_stage_group(
+            extent.get("clinical_t_stage"), extent.get("clinical_n_stage"), extent.get("clinical_m_stage")
+        )
+
         return {
+            "staging": staging,
             "patient_profile": patient_profile,
             "guideline_check": guideline_check,
             "safety_assessment": safety_assessment,

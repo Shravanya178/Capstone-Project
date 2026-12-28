@@ -15,6 +15,7 @@ downloads/
 eggs/
 .eggs/
 lib/
+!frontend/src/lib/
 lib64/
 parts/
 sdist/
@@ -76,3 +77,11 @@ frontend/.next/
 frontend/out/
 
 
+
+# Downloaded sample reports: third-party text, keep local
+sample_reports/
+
+# Datasets, secrets and test builds
+acrin_flt_breast/
+.env.*
+frontend/.verify-build/

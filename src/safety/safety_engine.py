@@ -138,10 +138,14 @@ class SafetyEngine:
 
         candidates = ["Paclitaxel", "Docetaxel", "Doxorubicin", "Cyclophosphamide"]
 
-        if er_status == "positive" or "luminal" in subtype:
+        # A drug can be offered for review while a marker is equivocal or unrecorded,
+        # so only a definitely negative marker removes it from the safety checks.
+        if er_status != "negative" or "luminal" in subtype:
             candidates.extend(["Tamoxifen", "Anastrozole", "Letrozole"])
+        if (er_status == "positive" or "luminal" in subtype) and her2_status == "negative":
+            candidates.append("Ribociclib")
 
-        if her2_status == "positive" or "her2" in subtype:
+        if her2_status != "negative":
             candidates.extend(["Trastuzumab", "Pertuzumab"])
 
         if "triple_negative" in subtype or (er_status == "negative" and her2_status == "negative"):

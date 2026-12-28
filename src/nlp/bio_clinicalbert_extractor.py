@@ -30,6 +30,7 @@ class BioClinicalBERTExtractor:
         "bio_clinicalbert_brca",
     )
     METHOD_NAME = "nlp_bio_clinicalbert_finetuned"
+    CLASSIFIED_CONCEPTS = ("er_status", "her2_status", "histologic_grade", "histologic_diagnosis")
 
     def __init__(self, use_gpu: bool = False, load_weights: bool = True):
         self.device = torch.device("cuda" if use_gpu and torch.cuda.is_available() else "cpu")
@@ -85,6 +86,10 @@ class BioClinicalBERTExtractor:
         refined_observations: List[Dict[str, Any]] = []
 
         for obs in base_observations:
+            # The classifier only has labels for these kinds. Asking it about anything else
+            # (side, size, margins) returns an unrelated class, so leave those out.
+            if self.is_finetuned and obs["concept"] not in self.CLASSIFIED_CONCEPTS:
+                continue
             raw_val = str(obs["raw_value"])
             sent_text = obs.get("extra_metadata", {}).get("sentence", raw_val)
             method_used = "rule_regex_fallback"

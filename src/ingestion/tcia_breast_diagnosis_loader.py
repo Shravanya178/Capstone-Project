@@ -78,7 +78,8 @@ class TCIABreastDiagnosisLoader:
                     rec[field_name] = None
             records.append(rec)
 
-        self.patients_df = pd.DataFrame(records)
+        # Keep missing workbook fields as None across pandas versions.
+        self.patients_df = pd.DataFrame(records, dtype=object)
 
         # Generate audit report
         self.ingestion_report = {

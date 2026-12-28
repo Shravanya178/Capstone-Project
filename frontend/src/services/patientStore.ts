@@ -1,10 +1,12 @@
 /**
-/**
  * Oncology Patient Store & Clinical Workflow State Manager.
  * Provides realistic patient records, persistent active patient selection,
  * and maintains the clinical workflow pipeline:
  * Registration -> Document Upload -> NLP Extraction -> Oncologist Verification -> Staging -> Decision Support -> Final Report.
  */
+
+import type { AssessmentBundle } from "../types/cdss";
+import { applyFindings, fromBundle } from "../lib/clinical";
 
 export interface ClinicalDocument {
   id: string;
@@ -41,6 +43,8 @@ export interface ExtractedFinding {
   status: "confirmed" | "edited" | "rejected" | "uncertain" | "missing";
   negation: boolean;
   uncertainty: boolean;
+  /** Character offsets into the source document, as returned by the extractor. */
+  span?: [number, number];
 }
 
 export interface PatientRecord {
@@ -109,7 +113,7 @@ export interface PatientRecord {
     title: string;
     modality: string;
     intent: string;
-    status: "supported" | "contraindicated" | "review_required";
+    status: "supported" | "contraindicated" | "review_required" | "insufficient" | "not_supported";
     supportingGuideline: string;
     rationale: string;
     contraindicationNote?: string;
@@ -124,19 +128,30 @@ export interface PatientRecord {
     };
   }>;
   oncologistNotes?: string;
+  /** Laboratory and history values the safety rules read. Absent means not recorded. */
+  safetyInputs?: Record<string, string>;
+  /** The engine's full JSON output for the last evaluation. */
+  decisionRecord?: AssessmentBundle;
+  /** Safety inputs the engine asked for and did not find. */
+  missingSafety?: string[];
+  /** ISO time of the last engine evaluation; absent for the bundled demo cases. */
+  engineEvaluatedAt?: string;
+  /** True when verified values changed but the engine could not be re-run. */
+  optionsStale?: boolean;
+  signOff?: { name: string; license: string; date: string };
 }
 
 const INITIAL_PATIENTS: PatientRecord[] = [
   {
-    id: "TMC-2026-09412",
+    id: "BC-2026-0941",
     name: "Sunita Deshmukh",
     dob: "1972-03-24",
     age: 54,
     sex: "Female",
     contactPhone: "+91 98201 44521",
-    contactEmail: "sunita.d@demo-tmc.res.in",
+    contactEmail: "sunita.d@example.org",
     diagnosisDate: "2026-11-15",
-    medicalHistory: "54-year-old postmenopausal lady presenting to Tata Memorial Centre, Mumbai with painless right breast mass. Mammography confirmed 2.4 cm mass (BI-RADS 5). Echocardiogram: Normal baseline LVEF 60%.",
+    medicalHistory: "54-year-old postmenopausal lady presenting to a demo cancer centre with painless right breast mass. Mammography confirmed 2.4 cm mass (BI-RADS 5). Echocardiogram: Normal baseline LVEF 60%.",
     comorbidities: ["Mild Osteopenia"],
     currentMedications: ["Calcium Carbonate 500mg OD", "Vitamin D3 60,000 IU/month"],
     knownAllergies: ["None known"],
@@ -146,20 +161,20 @@ const INITIAL_PATIENTS: PatientRecord[] = [
     verified: true,
     documents: [
       {
-        id: "TMC-DOC-001",
-        name: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        id: "DOC-000",
+        name: "Synthetic_Pathology_Report_BC-0941.pdf",
         category: "Histopathology Report",
         uploadDate: "2026-11-15",
         fileType: "application/pdf",
         fileSize: "614 KB",
         rawText:
-          "TATA MEMORIAL CENTRE\n" +
-          "TATA MEMORIAL HOSPITAL & ACTREC, PAREL, MUMBAI - 400012\n" +
+          "DEMO CANCER CENTRE\n" +
+          "SYNTHETIC RECORD FOR DEMONSTRATION - NOT A REAL PATIENT\n" +
           "DEPARTMENT OF SURGICAL PATHOLOGY & ONCO-PATHOLOGY\n\n" +
           "PATIENT NAME: Mrs. Sunita Deshmukh\n" +
-          "HOSPITAL REGISTRATION NO: TMC-MUM-2026-09412\n" +
+          "HOSPITAL REGISTRATION NO: DEMO-2026-0941\n" +
           "AGE / GENDER: 54 Yrs / Female\n" +
-          "REFERRING UNIT: Breast Disease Management Group (DMG), TMC Mumbai\n" +
+          "REFERRING UNIT: Breast Disease Management Group (Demo)\n" +
           "SPECIMEN: Core Needle Biopsy - Right Breast Mass (Upper Outer Quadrant)\n" +
           "DATE OF REPORT: 15-Nov-2026\n\n" +
           "HISTOPATHOLOGICAL FINDINGS:\n" +
@@ -182,7 +197,7 @@ const INITIAL_PATIENTS: PatientRecord[] = [
     ],
     extractedFindings: [
       {
-        id: "TMC-FND-001",
+        id: "FND-S001",
         category: "tumour",
         label: "Tumour Maximum Dimension",
         fieldKey: "primary_tumor_size_mm",
@@ -190,42 +205,42 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         verifiedValue: 24,
         unit: "mm",
         originalText: "MAXIMUM TUMOUR DIMENSION: 24 mm (2.4 cm, cT2)",
-        sourceDocName: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        sourceDocName: "Synthetic_Pathology_Report_BC-0941.pdf",
         confidence: 0.99,
         status: "confirmed",
         negation: false,
         uncertainty: false,
       },
       {
-        id: "TMC-FND-002",
+        id: "FND-S002",
         category: "tumour",
         label: "Histological Type",
         fieldKey: "histologic_type",
         extractedValue: "Invasive Ductal Carcinoma",
         verifiedValue: "Invasive Ductal Carcinoma",
         originalText: "Invasive Carcinoma of No Special Type (Invasive Ductal Carcinoma - NST)",
-        sourceDocName: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        sourceDocName: "Synthetic_Pathology_Report_BC-0941.pdf",
         confidence: 0.99,
         status: "confirmed",
         negation: false,
         uncertainty: false,
       },
       {
-        id: "TMC-FND-003",
+        id: "FND-S003",
         category: "tumour",
         label: "Nottingham Histological Grade",
         fieldKey: "histologic_grade",
         extractedValue: "Grade 2",
         verifiedValue: "Grade 2",
         originalText: "Grade 2 (Tubule score 2, Pleomorphism 2, Mitosis 1; Total score 5/9)",
-        sourceDocName: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        sourceDocName: "Synthetic_Pathology_Report_BC-0941.pdf",
         confidence: 0.98,
         status: "confirmed",
         negation: false,
         uncertainty: false,
       },
       {
-        id: "TMC-FND-004",
+        id: "FND-S004",
         category: "biomarkers",
         label: "Estrogen Receptor (ER) Expression",
         fieldKey: "er_percentage",
@@ -233,14 +248,14 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         verifiedValue: 85,
         unit: "%",
         originalText: "Estrogen Receptor (ER): Strong nuclear positivity in 85% of invasive tumor cells",
-        sourceDocName: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        sourceDocName: "Synthetic_Pathology_Report_BC-0941.pdf",
         confidence: 0.99,
         status: "confirmed",
         negation: false,
         uncertainty: false,
       },
       {
-        id: "TMC-FND-005",
+        id: "FND-S005",
         category: "biomarkers",
         label: "Progesterone Receptor (PR) Expression",
         fieldKey: "pr_percentage",
@@ -248,28 +263,28 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         verifiedValue: 70,
         unit: "%",
         originalText: "Progesterone Receptor (PR): Moderate nuclear positivity in 70% of invasive tumor cells",
-        sourceDocName: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        sourceDocName: "Synthetic_Pathology_Report_BC-0941.pdf",
         confidence: 0.99,
         status: "confirmed",
         negation: false,
         uncertainty: false,
       },
       {
-        id: "TMC-FND-006",
+        id: "FND-S006",
         category: "biomarkers",
         label: "HER2 / neu IHC Score",
         fieldKey: "her2_ihc_score",
         extractedValue: "1+ (Negative)",
         verifiedValue: "1+ (Negative)",
         originalText: "HER2 / neu: Score 1+ (Faint incomplete membranous staining in >10% cells) - NEGATIVE",
-        sourceDocName: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        sourceDocName: "Synthetic_Pathology_Report_BC-0941.pdf",
         confidence: 0.98,
         status: "confirmed",
         negation: false,
         uncertainty: false,
       },
       {
-        id: "TMC-FND-007",
+        id: "FND-S007",
         category: "biomarkers",
         label: "Ki-67 Proliferation Index",
         fieldKey: "ki67_index",
@@ -277,7 +292,7 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         verifiedValue: 14,
         unit: "%",
         originalText: "Ki-67 Proliferation Marker: 14% positive nuclear staining",
-        sourceDocName: "Tata_Memorial_Hospital_Pathology_Report_TMC-09412.pdf",
+        sourceDocName: "Synthetic_Pathology_Report_BC-0941.pdf",
         confidence: 0.97,
         status: "confirmed",
         negation: false,
@@ -330,7 +345,7 @@ const INITIAL_PATIENTS: PatientRecord[] = [
       {
         ruleId: "ESMO-2024-BCS-RT",
         ruleName: "Breast Conserving Surgery with Whole Breast Radiotherapy",
-        source: "ESMO 2024 / Tata Memorial DMG Guidelines",
+        source: "ESMO 2024",
         status: "applicable",
         rationale: "Unicentric 2.4 cm tumor in right breast suitable for breast conservation followed by adjuvant RT.",
         suggestedPathway: "Wide Local Excision + SLNB + Post-op Whole Breast Radiation.",
@@ -338,12 +353,12 @@ const INITIAL_PATIENTS: PatientRecord[] = [
     ],
     treatmentOptions: [
       {
-        id: "TX-TMC-01",
+        id: "TX-S01",
         title: "Adjuvant Aromatase Inhibitor (Letrozole 2.5 mg OD for 5–10 Years)",
         modality: "Endocrine Therapy",
         intent: "Adjuvant Curative / Relapse Prevention",
         status: "supported",
-        supportingGuideline: "ESMO 2024 / BIG 1-98 Trial / Tata Memorial DMG Protocol",
+        supportingGuideline: "ESMO 2024 / BIG 1-98 Trial",
         rationale: "Superior disease-free survival over tamoxifen in postmenopausal patients with strongly hormone receptor-positive disease.",
         rank: 1,
         rankBadge: "Rank 1: Preferred First-Line Standard of Care",
@@ -354,13 +369,13 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         ],
         doctorFeedback: {
           action: "accepted",
-          comment: "Accepted by TMC Breast DMG. Letrozole 2.5mg OD initiated. Baseline DEXA ordered for osteopenia monitoring.",
-          oncologistName: "Dr. R. Nair, Tata Memorial Hospital",
+          comment: "Accepted by the breast tumour board. Letrozole 2.5mg OD initiated. Baseline DEXA ordered for osteopenia monitoring.",
+          oncologistName: "Demo oncologist",
           timestamp: "2026-11-16 11:30",
         },
       },
       {
-        id: "TX-TMC-02",
+        id: "TX-S02",
         title: "Breast Conserving Surgery (BCS) + Sentinel Lymph Node Biopsy (SLNB)",
         modality: "Surgical Resection",
         intent: "Primary Local Control",
@@ -375,7 +390,7 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         ],
       },
       {
-        id: "TX-TMC-03",
+        id: "TX-S03",
         title: "Cytotoxic Chemotherapy (TC: Docetaxel + Cyclophosphamide x 4 cycles)",
         modality: "Cytotoxic Chemotherapy",
         intent: "Adjuvant Risk Reduction",
@@ -390,7 +405,7 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         ],
       },
       {
-        id: "TX-TMC-04",
+        id: "TX-S04",
         title: "Anti-HER2 Targeted Monoclonal Antibodies (Trastuzumab + Pertuzumab)",
         modality: "Targeted Biotherapy",
         intent: "Targeted Therapy",
@@ -820,17 +835,17 @@ const INITIAL_PATIENTS: PatientRecord[] = [
       },
       {
         id: "TX-ELENA-02",
-        title: "Urgent Cardio-Oncology Evaluation & Repeat Echocardiogram in 4 Weeks",
+        title: "Baseline Echocardiogram Before Any Anti-HER2 or Anthracycline Regimen",
         modality: "Cardio-Oncology Safety Protocol",
         intent: "Organ Safety Optimization",
         status: "supported",
         supportingGuideline: "ESMO / ESC Cardio-Oncology Guidelines 2024",
-        rationale: "Baseline LVEF 42% is below the 50% safety cutoff for systemic breast oncology regimens.",
+        rationale: "No LVEF is recorded for this patient. The cardiac rules cannot be evaluated until it is.",
         rank: 2,
-        rankBadge: "Rank 2: Mandatory Cardio-Oncology Referral",
+        rankBadge: "Baseline cardiac assessment",
         whyChosen: [
-          "Documented LVEF 42% is in the moderate ventricular dysfunction range.",
-          "Heart failure optimization required prior to curative-intent systemic chemotherapy.",
+          "LVEF is not recorded, and a missing value is never assumed to be normal.",
+          "Anti-HER2 and anthracycline regimens both require a baseline LVEF of at least 50%.",
         ],
       },
       {
@@ -844,8 +859,8 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         rank: 3,
         rankBadge: "Rank 3: Alternative Systemic Pathway (Held)",
         whyChosen: [
-          "Avoids anthracycline-induced irreversible myocardial necrosis.",
-          "Held pending FISH result and cardiac stabilization.",
+          "Avoids anthracycline cardiotoxicity while cardiac function is unknown.",
+          "Held pending the FISH result and a baseline echocardiogram.",
         ],
       },
       {
@@ -853,15 +868,14 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         title: "Anthracycline Chemotherapy (AC) & Anti-HER2 Targeted Agents",
         modality: "Systemic Chemotherapy / Targeted Biotherapy",
         intent: "Systemic Curative",
-        status: "contraindicated",
+        status: "review_required",
         supportingGuideline: "ESMO / ASCO Safety Firewall",
-        rationale: "CRITICAL CONTRAINDICATION: Documented LVEF 42% (< 50%) strictly contraindicates cardiotoxic agents.",
-        contraindicationNote: "CRITICAL CONTRAINDICATION: Baseline LVEF 42% is severely below the 50% cutoff. Anti-HER2 monoclonal antibodies and anthracyclines are withheld to prevent irreversible heart failure.",
+        rationale: "Held. HER2 is equivocal until reflex ISH is reported, and no baseline LVEF is recorded.",
         rank: 4,
         rankBadge: "Rank 4: CRITICAL CONTRAINDICATION (Withheld)",
         whyChosen: [
-          "LVEF 42% breaches cardiac safety firewall threshold (>= 50%).",
-          "Risk of fatal congestive heart failure significantly outweighs oncologic benefit.",
+          "HER2 IHC 2+ does not establish eligibility for anti-HER2 agents.",
+          "Cardiac safety rules need an LVEF value before they can clear or block this option.",
         ],
       },
     ],
@@ -910,8 +924,8 @@ const INITIAL_PATIENTS: PatientRecord[] = [
       crclMlMin: 65,
       warnings: [
         {
-          ruleId: "SAFE-CARDIO-LVEF45",
-          title: "Left Ventricular Ejection Fraction 42% (<= 45%)",
+          ruleId: "SAFE-CARDIO-LVEF50",
+          title: "Left Ventricular Ejection Fraction 42% (< 50%)",
           severity: "critical",
           description: "Anthracyclines (Doxorubicin, Epirubicin) and Trastuzumab are strictly contraindicated. Severe risk of irreversible cardiomyopathy.",
           clinicalAction: "Select non-anthracycline platinum/taxane regimen; cardiology co-management mandatory.",
@@ -983,11 +997,11 @@ const INITIAL_PATIENTS: PatientRecord[] = [
         status: "contraindicated",
         supportingGuideline: "NCCN / ESMO Cardiac Safety Firewall",
         rationale: "Omitted: LVEF 42% breaches cardiac safety cutoff.",
-        contraindicationNote: "ABSOLUTE CONTRAINDICATION: Documented LVEF 42% <= 45%. Anthracyclines strictly prohibited due to imminent risk of refractory heart failure.",
+        contraindicationNote: "ABSOLUTE CONTRAINDICATION: Documented LVEF 42% < 50%. Anthracyclines strictly prohibited due to imminent risk of refractory heart failure.",
         rank: 4,
         rankBadge: "Rank 4: CRITICAL CONTRAINDICATION (Strictly Prohibited)",
         whyChosen: [
-          "LVEF 42% breaches cardiac safety cutoff (< 45%).",
+          "LVEF 42% breaches cardiac safety cutoff (< 50%).",
           "Doxorubicin induces cumulative dose-dependent myocardial cell death.",
         ],
       },
@@ -999,14 +1013,13 @@ export const PatientStore = {
   getPatients(): PatientRecord[] {
     if (typeof window === "undefined") return INITIAL_PATIENTS;
     try {
-      const stored = localStorage.getItem("cdss_oncology_patients");
+      const stored = localStorage.getItem("cdss_oncology_patients_v2");
       if (stored) {
         const parsed = JSON.parse(stored);
         if (
           Array.isArray(parsed) &&
           parsed.length >= 4 &&
-          parsed.some((p: PatientRecord) => p.id === "TMC-2026-09412") &&
-          parsed.every((p: PatientRecord) => p.treatmentOptions && p.treatmentOptions.some((t: any) => t.rank))
+          parsed.every((p: PatientRecord) => Array.isArray(p.treatmentOptions))
         ) {
           return parsed;
         }
@@ -1021,7 +1034,7 @@ export const PatientStore = {
   savePatients(patients: PatientRecord[]) {
     if (typeof window === "undefined") return;
     try {
-      localStorage.setItem("cdss_oncology_patients", JSON.stringify(patients));
+      localStorage.setItem("cdss_oncology_patients_v2", JSON.stringify(patients));
     } catch {
       // ignore
     }
@@ -1033,14 +1046,14 @@ export const PatientStore = {
   },
 
   getActivePatientId(): string {
-    if (typeof window === "undefined") return "TMC-2026-09412";
+    if (typeof window === "undefined") return "BC-2026-0941";
     try {
       const active = localStorage.getItem("cdss_active_patient_id");
       if (active) return active;
     } catch {
       // fallback
     }
-    return "TMC-2026-09412";
+    return "BC-2026-0941";
   },
 
   setActivePatientId(id: string) {
@@ -1073,8 +1086,8 @@ export const PatientStore = {
       clinicalStaging: {
         tCategory: "cTX",
         nCategory: "cNX",
-        mCategory: "cM0",
-        stageGroup: "Incomplete staging information",
+        mCategory: "cMX",
+        stageGroup: "Unknown",
         isIncomplete: true,
       },
       biomarkers: {
@@ -1091,9 +1104,9 @@ export const PatientStore = {
         warnings: [
           {
             ruleId: "SAFE-BASE-INCOMPLETE",
-            title: "Baseline Clinical Telemetry Incomplete",
+            title: "Baseline measurements not recorded",
             severity: "moderate",
-            description: "No laboratory records or cardiac telemetry uploaded yet. Parameters are never assumed normal.",
+            description: "No laboratory or cardiac results are on file. Missing values are not assumed to be normal.",
             clinicalAction: "Upload diagnostic reports and baseline lab panel.",
           },
         ],
@@ -1148,93 +1161,33 @@ export const PatientStore = {
     patient.status = "assessment_complete";
     if (notes) patient.oncologistNotes = notes;
 
-    // Map verified findings to biomarkers & staging
-    verifiedFindings.forEach((f) => {
-      if (f.status === "rejected") return;
-      const val = f.verifiedValue;
-
-      if (f.fieldKey === "primary_tumor_size_mm") {
-        const num = Number(val);
-        if (!isNaN(num)) {
-          patient.clinicalStaging.tumorSizeMm = num;
-          if (num <= 20) patient.clinicalStaging.tCategory = "cT1c";
-          else if (num <= 50) patient.clinicalStaging.tCategory = "cT2";
-          else patient.clinicalStaging.tCategory = "cT3";
-        }
-      }
-      if (f.fieldKey === "er_percentage") {
-        const num = Number(val);
-        if (!isNaN(num)) {
-          patient.biomarkers.erPercent = num;
-          if (num >= 10) patient.biomarkers.erStatus = "positive";
-          else if (num >= 1) patient.biomarkers.erStatus = "er_low_positive";
-          else patient.biomarkers.erStatus = "negative";
-        }
-      }
-      if (f.fieldKey === "pr_percentage") {
-        const num = Number(val);
-        if (!isNaN(num)) {
-          patient.biomarkers.prPercent = num;
-          patient.biomarkers.prStatus = num >= 1 ? "positive" : "negative";
-        }
-      }
-      if (f.fieldKey === "her2_ihc_score") {
-        const s = String(val);
-        if (s.includes("0") || s.includes("1+")) {
-          patient.biomarkers.her2Ihc = s.includes("0") ? "0" : "1+";
-          patient.biomarkers.her2Status = "negative";
-        } else if (s.includes("2+")) {
-          patient.biomarkers.her2Ihc = "2+";
-          patient.biomarkers.her2Status = "equivocal";
-        } else if (s.includes("3+")) {
-          patient.biomarkers.her2Ihc = "3+";
-          patient.biomarkers.her2Status = "positive";
-        }
-      }
-      if (f.fieldKey === "ki67_index") {
-        const num = Number(val);
-        if (!isNaN(num)) patient.biomarkers.ki67Percent = num;
-      }
-      if (f.fieldKey === "histologic_grade") {
-        patient.biomarkers.histologicGrade = String(val);
-      }
-      if (f.fieldKey === "histologic_type") {
-        patient.biomarkers.histologicType = String(val);
-      }
-    });
-
-    // Recompute surrogate subtype
-    const b = patient.biomarkers;
-    if (b.her2Status === "equivocal") {
-      b.surrogateSubtype = "HER2 Equivocal (Awaiting Reflex ISH)";
-    } else if (b.erStatus === "positive" && b.her2Status === "negative") {
-      if ((b.ki67Percent && b.ki67Percent < 20) || b.histologicGrade.includes("1")) {
-        b.surrogateSubtype = "Luminal A (HR+/HER2-)";
-      } else {
-        b.surrogateSubtype = "Luminal B (HER2-)";
-      }
-    } else if (b.erStatus === "positive" && b.her2Status === "positive") {
-      b.surrogateSubtype = "Luminal B (Triple Positive)";
-    } else if (b.erStatus === "negative" && b.prStatus === "negative" && b.her2Status === "positive") {
-      b.surrogateSubtype = "HER2-Enriched";
-    } else if (b.erStatus === "negative" && b.prStatus === "negative" && b.her2Status === "negative") {
-      b.surrogateSubtype = "Triple-Negative (TNBC)";
-    }
-
-    // Recompute Stage
-    const s = patient.clinicalStaging;
-    if (s.tCategory !== "cTX" && s.nCategory !== "cNX") {
-      s.isIncomplete = false;
-      if (s.tCategory === "cT1c" && s.nCategory === "cN0") s.stageGroup = "Stage IA";
-      else if (s.tCategory === "cT2" && s.nCategory === "cN0") s.stageGroup = "Stage IIA";
-      else if (s.tCategory === "cT2" && s.nCategory === "cN1") s.stageGroup = "Stage IIB";
-      else if (s.tCategory === "cT3") s.stageGroup = "Stage IIIA";
-    } else {
-      s.isIncomplete = true;
-      s.stageGroup = "Incomplete staging information";
-    }
-
+    applyFindings(patient, verifiedFindings);
     this.savePatients(patients);
+  },
+
+  /** Stores the engine's own evaluation on a case, replacing earlier options. */
+  applyEvaluation(patientId: string, bundle: AssessmentBundle | null) {
+    const patients = this.getPatients();
+    const patient = patients.find((p) => p.id === patientId);
+    if (!patient) return;
+    if (bundle) Object.assign(patient, fromBundle(bundle), { optionsStale: false });
+    else patient.optionsStale = true;
+    this.savePatients(patients);
+    this.setActivePatientId(patientId);
+  },
+
+  signReport(patientId: string, signOff: PatientRecord["signOff"]) {
+    const patients = this.getPatients();
+    const patient = patients.find((p) => p.id === patientId);
+    if (!patient) return;
+    patient.signOff = signOff;
+    this.savePatients(patients);
+    this.setActivePatientId(patientId);
+  },
+
+  resetDemo() {
+    localStorage.removeItem("cdss_oncology_patients_v2");
+    this.setActivePatientId(INITIAL_PATIENTS[0].id);
   },
 
   saveDoctorFeedback(

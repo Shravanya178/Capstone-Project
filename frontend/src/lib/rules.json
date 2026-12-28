@@ -1,0 +1,142 @@
+{
+ "guidelines": [
+  {
+   "id": "ESMO-BC-2024-HER2-ADJ-001",
+   "name": "Adjuvant Trastuzumab in HER2-Positive Early Breast Cancer",
+   "action": "1 year of adjuvant trastuzumab-based systemic therapy combined with or following chemotherapy"
+  },
+  {
+   "id": "ESMO-BC-2024-HER2-NEOADJ-002",
+   "name": "Neoadjuvant Dual Anti-HER2 Blockade (Pertuzumab + Trastuzumab)",
+   "action": "Neoadjuvant dual anti-HER2 blockade (trastuzumab + pertuzumab) plus taxane chemotherapy"
+  },
+  {
+   "id": "ESMO-BC-2024-HR-ENDO-003",
+   "name": "Adjuvant Endocrine Therapy in HR-Positive Early Breast Cancer",
+   "action": "Adjuvant endocrine therapy (Tamoxifen or Aromatase Inhibitor based on menopausal status) for 5-10 years"
+  },
+  {
+   "id": "ESMO-BC-2024-TNBC-NEOADJ-004",
+   "name": "Neoadjuvant Chemotherapy in Early Triple-Negative Breast Cancer",
+   "action": "Neoadjuvant sequential anthracycline/taxane chemotherapy regimen (with platinum consideration)"
+  },
+  {
+   "id": "ASCO-CAP-2018-HER2-REFLEX-005",
+   "name": "Mandatory Reflex ISH/FISH Testing for Equivocal HER2 IHC 2+",
+   "action": "Reflex in situ hybridization (ISH/FISH) testing before anti-HER2 therapy consideration"
+  }
+ ],
+ "safety": [
+  {
+   "id": "RULE-SAFE-TRASTUZUMAB-CARDIO-001",
+   "drug": "Trastuzumab / Pertuzumab (Anti-HER2 Therapy)",
+   "when": "Baseline LVEF < 50% or absolute decline >= 10 percentage points from baseline to < 50%",
+   "then": "Withhold anti-HER2 therapy. Order repeat echocardiogram in 3-4 weeks. Refer to cardio-oncology prior to any re-challenge.",
+   "severity": "critical"
+  },
+  {
+   "id": "RULE-SAFE-ANTHRACYCLINE-CARDIO-002",
+   "drug": "Doxorubicin / Epirubicin (Anthracyclines)",
+   "when": "Baseline LVEF < 50%, symptomatic heart failure, or prior cumulative doxorubicin dose > 450 mg/m2",
+   "then": "Anthracyclines contraindicated. Consider non-anthracycline regimen (e.g. Docetaxel + Cyclophosphamide or TCH for HER2+).",
+   "severity": "critical"
+  },
+  {
+   "id": "RULE-SAFE-TAMOXIFEN-THROMBO-003",
+   "drug": "Tamoxifen (SERM)",
+   "when": "History of deep vein thrombosis (DVT), pulmonary embolism (PE), or active thromboembolic disease",
+   "then": "Tamoxifen contraindicated. In postmenopausal women, use Aromatase Inhibitors. In premenopausal women, consider ovarian suppression + AI.",
+   "severity": "critical"
+  },
+  {
+   "id": "RULE-SAFE-TAMOXIFEN-CYP2D6-004",
+   "drug": "Tamoxifen (SERM)",
+   "when": "Concurrent administration of potent CYP2D6 inhibitors (Paroxetine, Fluoxetine, Bupropion)",
+   "then": "Major interaction: Potent CYP2D6 inhibitors prevent conversion of tamoxifen into active metabolite endoxifen. Switch antidepressant to Venlafaxine, Citalopram, or Escitalopram.",
+   "severity": "high"
+  },
+  {
+   "id": "RULE-SAFE-AI-PREMENO-005",
+   "drug": "Aromatase Inhibitors (Anastrozole, Letrozole, Exemestane)",
+   "when": "Premenopausal ovarian function without concurrent ovarian function suppression (OFS / GnRH agonist)",
+   "then": "Aromatase inhibitors ineffective and contraindicated as monotherapy in premenopausal women due to intact hypothalamic-pituitary-ovarian axis. Add GnRH agonist (Goserelin, Leuprolide) or switch to Tamoxifen.",
+   "severity": "critical"
+  },
+  {
+   "id": "RULE-SAFE-TAXANE-NEUTRO-006",
+   "drug": "Paclitaxel / Docetaxel (Taxanes)",
+   "when": "Baseline ANC < 1,500/uL or platelets < 100,000/uL",
+   "then": "Delay cycle until ANC >= 1,500/uL and platelets >= 100,000/uL. Consider secondary prophylaxis with G-CSF (Filgrastim/Pegfilgrastim).",
+   "severity": "high"
+  },
+  {
+   "id": "RULE-SAFE-TAXANE-NEURO-007",
+   "drug": "Paclitaxel / Docetaxel (Taxanes)",
+   "when": "Pre-existing peripheral sensory or motor neuropathy >= Grade 2",
+   "then": "High risk of disabling neurotoxicity. Consider weekly paclitaxel schedule or dose attenuation; monitor neurologic symptoms closely.",
+   "severity": "moderate"
+  },
+  {
+   "id": "RULE-SAFE-CDK46-QTc-008",
+   "drug": "Ribociclib (CDK4/6 Inhibitor)",
+   "when": "Baseline QTc > 450 ms or concurrent QTc-prolonging medications",
+   "then": "Do not initiate Ribociclib if baseline QTc > 450 ms. Perform ECG at baseline, Day 14 of Cycle 1, and prior to Cycle 2. Alternatively consider Palbociclib or Abemaciclib.",
+   "severity": "high"
+  },
+  {
+   "id": "RULE-SAFE-PEMBRO-AUTOIMMUNE-009",
+   "drug": "Pembrolizumab (Immune Checkpoint Inhibitor)",
+   "when": "Active severe autoimmune disease (e.g. Crohn's disease, ulcerative colitis, severe lupus, active pneumonitis)",
+   "then": "High risk of severe immune-related adverse events (irAEs). Requires multidisciplinary review with rheumatologist/gastroenterologist prior to consideration.",
+   "severity": "high"
+  },
+  {
+   "id": "RULE-SAFE-PLATINUM-RENAL-010",
+   "drug": "Cisplatin / Carboplatin (Platinum Chemotherapy)",
+   "when": "eGFR or CrCl < 50 mL/min for Cisplatin, or < 30 mL/min for Carboplatin",
+   "then": "Cisplatin contraindicated if CrCl < 50 mL/min. For Carboplatin, calculate AUC dose strictly using the Calvert formula with capped GFR.",
+   "severity": "high"
+  },
+  {
+   "id": "RULE-SAFE-PREGNANCY-011",
+   "drug": "Cytotoxic Chemotherapy / Anti-HER2 / Endocrine Therapy",
+   "when": "Confirmed pregnancy (especially 1st trimester) or lactation",
+   "then": "Anti-HER2 agents, endocrine agents, and 1st-trimester chemotherapy are strictly contraindicated due to major fetal malformation and oligohydramnios. Refer immediately to high-risk obstetric oncology.",
+   "severity": "critical"
+  }
+ ],
+ "templates": [
+  {
+   "id": "OPT-SURG-BCS-001",
+   "name": "Breast-Conserving Surgery (Partial Mastectomy / Lumpectomy) + SLNB"
+  },
+  {
+   "id": "OPT-SURG-MASTECTOMY-002",
+   "name": "Total / Simple Mastectomy with SLNB (or ALND if gross nodal disease)"
+  },
+  {
+   "id": "OPT-RT-WHOLE-BREAST-003",
+   "name": "Moderately Hypofractionated Whole Breast Radiotherapy (WBRT)"
+  },
+  {
+   "id": "OPT-NEOADJ-HER2-DUAL-004",
+   "name": "Docetaxel + Carboplatin + Trastuzumab + Pertuzumab (TCHP x 6 cycles)"
+  },
+  {
+   "id": "OPT-NEOADJ-TNBC-KEYNOTE-005",
+   "name": "Pembrolizumab + Carboplatin + Paclitaxel, followed by Doxorubicin + Cyclophosphamide (Keynote-522)"
+  },
+  {
+   "id": "OPT-ADJ-HER2-TRASTUZUMAB-006",
+   "name": "Adjuvant Trastuzumab (every 3 weeks to complete 1 full year)"
+  },
+  {
+   "id": "OPT-ADJ-ENDO-AI-007",
+   "name": "Aromatase Inhibitor (Anastrozole 1 mg daily or Letrozole 2.5 mg daily for 5-10 years)"
+  },
+  {
+   "id": "OPT-ADJ-ENDO-TAMOXIFEN-008",
+   "name": "Tamoxifen (20 mg daily for 5-10 years)"
+  }
+ ]
+}

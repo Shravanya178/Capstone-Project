@@ -7,6 +7,7 @@ Harmonizes biological eligibility, upstream guideline rule results, and patient-
 contraindication/safety findings to formulate explainable treatment options.
 """
 
+import re
 from typing import Dict, Any, List
 
 from src.treatment.treatment_options import TreatmentOptionCatalog
@@ -16,6 +17,17 @@ from src.treatment.treatment_evidence import TreatmentEvidenceRegister
 
 class TreatmentReasoningEngine:
     """Synthesizes clinical eligibility, guideline evidence, and safety findings."""
+
+    # Words in a safety rule's drug label that do not name a drug or drug family.
+    _GENERIC_WORDS = {"anti", "therapy", "inhibitor", "inhibitors", "immune", "checkpoint", "chemotherapy", "platinum"}
+
+    @classmethod
+    def _finding_applies(cls, med_key: str, regimen: str, category: str) -> bool:
+        """Whether a safety finding's drug label covers this treatment option."""
+        if "cytotoxic" in med_key:  # pregnancy rule: every non-surgical treatment
+            return category != "surgical_intervention"
+        names = set(re.findall(r"[a-z]+", med_key)) - cls._GENERIC_WORDS
+        return any(len(n) > 3 and re.search(rf"\b{n}\b", regimen.lower()) for n in names)
 
     @classmethod
     def formulate_treatment_options(
@@ -60,9 +72,7 @@ class TreatmentReasoningEngine:
             has_absolute_contraindication = False
 
             for med_key, findings_list in safety_by_med.items():
-                # Match medication tokens
-                tokens = med_key.replace("(", " ").replace(")", " ").replace("/", " ").split()
-                if any(tok in regimen.lower() for tok in tokens if len(tok) > 3):
+                if cls._finding_applies(med_key, regimen, category):
                     for f in findings_list:
                         f_id = f.get("finding_id", "FIND")
                         f_cat = f.get("safety_category", "")
@@ -74,10 +84,15 @@ class TreatmentReasoningEngine:
                             action_prompts.append(f"CONTRAINDICATION: {f.get('clinician_recommendation')}")
 
             # 3. Apply Safety Overrides
-            if has_absolute_contraindication and status in {"supported_for_consideration", "requires_clinician_review"}:
+            if has_absolute_contraindication and status != "not_supported_by_available_information":
+                basis = (
+                    "Information needed to establish the indication is also missing, and"
+                    if status == "insufficient_information"
+                    else "Option is biologically indicated by tumor characteristics, but"
+                )
                 status = "contraindication_flagged"
                 rationale = (
-                    f"Option is biologically indicated by tumor characteristics, but CONTRAINDICATION FLAGGED "
+                    f"{basis} CONTRAINDICATION FLAGGED "
                     f"due to documented safety risks. Requires multidisciplinary tumor board review."
                 )
             elif status == "supported_for_consideration":

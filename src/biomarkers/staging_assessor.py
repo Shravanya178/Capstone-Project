@@ -8,6 +8,7 @@ and clinical M (cM) without hallucinating missing staging parameters.
 """
 
 from typing import Dict, Any, Optional
+import re
 
 
 class AJCCStagingAssessor:
@@ -99,3 +100,45 @@ class AJCCStagingAssessor:
             "m_status": m_status,
         }
 
+    @classmethod
+    def evaluate_stage_group(cls, c_t: Optional[str], c_n: Optional[str], c_m: Optional[str]) -> Dict[str, Any]:
+        """
+        AJCC 8th Edition anatomical stage group. Any missing or unrecognised
+        descriptor yields "Unknown" with a rationale; nothing is assumed.
+        """
+        t = re.fullmatch(r"[cp]T(is|0|1mi|1a|1b|1c|1|2|3|4a|4b|4c|4d|4)", c_t or "", re.IGNORECASE)
+        n = re.fullmatch(r"[cp]N(0|1mi|1a|1b|1c|1|2a|2b|2|3a|3b|3c|3)", c_n or "", re.IGNORECASE)
+        m = re.fullmatch(r"[cp]M(0|1)", c_m or "", re.IGNORECASE)
+        descriptors = f"{c_t or 'cT?'} {c_n or 'cN?'} {c_m or 'cM?'}"
+
+        def result(group: str, rationale: str) -> Dict[str, Any]:
+            return {"stage_group": group, "complete": group != "Unknown", "descriptors": descriptors, "rationale": rationale}
+
+        matched = f"AJCC 8th Edition anatomical grouping of {descriptors}."
+        if m and m.group(1) == "1":
+            return result("Stage IV", matched)
+        missing = [name for name, found in (("cT", t), ("cN", n), ("cM", m)) if not found]
+        if missing:
+            return result("Unknown", f"Missing or invalid: {', '.join(missing)}. No descriptor is assumed.")
+
+        tc, nc = t.group(1).lower(), n.group(1).lower()
+        big = "is" if tc == "is" else tc[0]
+        if nc.startswith("3"):
+            group = "Stage IIIC"
+        elif big == "4":
+            group = "Stage IIIB"
+        elif nc.startswith("2") or (big == "3" and nc.startswith("1")):
+            group = "Stage IIIA"
+        elif big == "is":
+            group = "Stage 0" if nc == "0" else "Unknown"
+        elif big == "3" or (big == "2" and nc.startswith("1")):
+            group = "Stage IIB"
+        elif nc == "1mi":
+            group = "Stage IB" if big in {"0", "1"} else "Stage IIB"
+        elif big == "2" or nc.startswith("1"):
+            group = "Stage IIA"
+        elif big == "1":
+            group = "Stage IA"
+        else:
+            group = "Unknown"
+        return result(group, matched if group != "Unknown" else f"{descriptors} is not a defined combination.")

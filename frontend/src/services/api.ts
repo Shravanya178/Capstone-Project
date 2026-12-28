@@ -4,6 +4,13 @@
  */
 
 import { AssessmentBundle, SampleCaseMeta } from "../types/cdss";
+import { readSession, saveSession, type Session } from "../lib/session";
+
+export interface IncomingReport {
+  id: string; received_at: string; case_id: string; date_of_birth: string;
+  category: string; name: string; text: string; sent_by: string;
+}
+export interface Activity { at: string; who: string; action: string; case_id: string }
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 
@@ -21,14 +28,22 @@ export class ApiError extends Error {
 
 async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const url = `${API_BASE_URL}${endpoint}`;
+  const token = readSession()?.token;
   try {
     const res = await fetch(url, {
       ...options,
       headers: {
         Accept: "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...options.headers,
       },
     });
+
+    // An expired or forged session goes back to the sign-in page.
+    if (res.status === 401 && token) {
+      saveSession(null);
+      window.location.assign("/login");
+    }
 
     if (!res.ok) {
       let errorMsg = `Server responded with status ${res.status}`;
@@ -46,7 +61,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     if (err instanceof ApiError) {
       throw err;
     }
-    throw new ApiError(0, "Backend service unavailable. Please check that the FastAPI server is running on port 8000.", err.message);
+    throw new ApiError(0, `The engine is not reachable at ${API_BASE_URL}. Start the FastAPI server and try again.`, err.message);
   }
 }
 
@@ -71,48 +86,54 @@ export const CdssApi = {
     });
   },
 
-  async uploadFile(file: File): Promise<AssessmentBundle> {
-    const formData = new FormData();
-    formData.append("file", file);
-
-    const url = `${API_BASE_URL}/api/v1/assessments/upload`;
-    const res = await fetch(url, {
+  async assessProfile(profile: unknown): Promise<AssessmentBundle> {
+    return request<AssessmentBundle>("/api/v1/assessments/profile", {
       method: "POST",
-      body: formData,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ patient_profile: profile }),
     });
+  },
 
-    if (!res.ok) {
-      let errorMsg = `File processing failed (${res.status})`;
-      try {
-        const errorJson = await res.json();
-        errorMsg = errorJson.detail || errorMsg;
-      } catch {}
-      throw new ApiError(res.status, errorMsg);
-    }
+  async classify(text: string): Promise<{ findings: Array<{ concept: string; raw_value: string; value: string; label: string; confidence: number; agrees: boolean }> }> {
+    return request("/api/v1/nlp/classify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+  },
 
-    return (await res.json()) as AssessmentBundle;
+  async uploadFile(file: File, record?: string): Promise<AssessmentBundle> {
+    const body = new FormData();
+    body.append("file", file);
+    if (record) body.append("record", record);
+    return request("/api/v1/assessments/upload", { method: "POST", body });
   },
 
   async parseDicomSR(file: File): Promise<any> {
-    const formData = new FormData();
-    formData.append("file", file);
+    const body = new FormData();
+    body.append("file", file);
+    return request("/api/v1/dicom-sr/parse", { method: "POST", body });
+  },
 
-    const url = `${API_BASE_URL}/api/v1/dicom-sr/parse`;
-    const res = await fetch(url, {
-      method: "POST",
-      body: formData,
-    });
+  async signIn(username: string, password: string): Promise<Session> {
+    return request("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ username, password }) });
+  },
 
-    if (!res.ok) {
-      let errorMsg = `DICOM parsing failed (${res.status})`;
-      try {
-        const errorJson = await res.json();
-        errorMsg = errorJson.detail || errorMsg;
-      } catch {}
-      throw new ApiError(res.status, errorMsg);
-    }
+  /** Available to every signed-in user. The reply is only a receipt. */
+  async sendReport(body: FormData): Promise<{ receipt: string; received_at: string }> {
+    return request("/api/v1/uploads", { method: "POST", body });
+  },
 
-    return await res.json();
+  async incomingReports(): Promise<IncomingReport[]> {
+    return request("/api/v1/uploads");
+  },
+
+  async clearReport(id: string, caseId = ""): Promise<void> {
+    await request(`/api/v1/uploads/${id}?case_id=${encodeURIComponent(caseId)}`, { method: "DELETE" });
+  },
+
+  /** Notes a clinical action in the activity log. */
+  async logAction(action: string, caseId: string): Promise<void> {
+    await request("/api/v1/audit", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, case_id: caseId }) });
+  },
+
+  async activity(): Promise<Activity[]> {
+    return request("/api/v1/audit");
   },
 };
-

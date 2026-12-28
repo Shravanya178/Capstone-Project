@@ -7,6 +7,7 @@ Executes evidence-based guideline rules against canonical patient profiles.
 Emits transparent, explainable evaluations conforming to schemas/guideline_check.schema.json.
 """
 
+import re
 from typing import Dict, Any, List, Optional
 import datetime
 import json
@@ -96,6 +97,11 @@ class GuidelineEvaluator:
 
         return output_doc
 
+    @staticmethod
+    def _node_positive(n_stage: Optional[str]) -> bool:
+        """N1 to N3, clinical or pathological, with or without a sub-letter. N1mi does not count."""
+        return bool(re.match(r"[cp]N(?!1mi)[1-3]", n_stage or ""))
+
     def _eval_rule_her2_adjuvant(
         self, her2_status: Optional[str], size_mm: Optional[float], c_n: Optional[str]
     ) -> Dict[str, Any]:
@@ -120,7 +126,7 @@ class GuidelineEvaluator:
                 matched.append({"concept": "primary_tumor_size_mm", "required_condition": "> 5.0 mm", "actual_value": size_mm, "status": "matched"})
                 status = EvaluationResultStatus.APPLICABLE.value
                 prompt = "Confirm baseline cardiac ejection fraction (LVEF >= 50%) prior to trastuzumab initiation."
-            elif c_n is not None and c_n in {"cN1", "cN2", "cN3"}:
+            elif self._node_positive(c_n):
                 matched.append({"concept": "clinical_n_stage", "required_condition": "cN >= 1", "actual_value": c_n, "status": "matched"})
                 status = EvaluationResultStatus.APPLICABLE.value
                 prompt = "Confirm baseline cardiac ejection fraction (LVEF >= 50%) prior to trastuzumab initiation."
@@ -185,7 +191,7 @@ class GuidelineEvaluator:
                 matched.append({"concept": "primary_tumor_size_mm", "required_condition": "> 20.0 mm (cT >= 2)", "actual_value": size_mm, "status": "matched"})
                 status = EvaluationResultStatus.APPLICABLE.value
                 prompt = "Neoadjuvant dual HER2 blockade (pertuzumab + trastuzumab) is standard for cT >= 2 HER2+ disease."
-            elif c_n is not None and c_n in {"cN1", "cN2", "cN3"}:
+            elif self._node_positive(c_n):
                 matched.append({"concept": "clinical_n_stage", "required_condition": "Node-positive (cN >= 1)", "actual_value": c_n, "status": "matched"})
                 status = EvaluationResultStatus.APPLICABLE.value
                 prompt = "Neoadjuvant dual HER2 blockade is standard for node-positive HER2+ disease."
@@ -299,7 +305,7 @@ class GuidelineEvaluator:
                 matched.append({"concept": "primary_tumor_size_mm", "required_condition": "> 20.0 mm (cT >= 2)", "actual_value": size_mm, "status": "matched"})
                 status = EvaluationResultStatus.APPLICABLE.value
                 prompt = "Neoadjuvant chemotherapy improves pCR and breast conservation in stage II-III TNBC. Evaluate BRCA testing."
-            elif c_n is not None and c_n in {"cN1", "cN2", "cN3"}:
+            elif self._node_positive(c_n):
                 matched.append({"concept": "clinical_n_stage", "required_condition": "Node-positive (cN >= 1)", "actual_value": c_n, "status": "matched"})
                 status = EvaluationResultStatus.APPLICABLE.value
                 prompt = "Neoadjuvant chemotherapy recommended for node-positive TNBC."

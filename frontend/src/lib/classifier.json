@@ -1,0 +1,37 @@
+{
+  "examples": 4121,
+  "patients": 1041,
+  "split": {
+    "train": 3333,
+    "validation": 422,
+    "test": 366
+  },
+  "accuracy": 0.9863,
+  "macroF1": 0.8041,
+  "unseen": {
+    "examples": 14,
+    "accuracy": 0.7857
+  },
+  "sources": [
+    {
+      "name": "ACRIN-FLT",
+      "examples": 39,
+      "accuracy": 1.0
+    },
+    {
+      "name": "Control sentences",
+      "examples": 1,
+      "accuracy": 0.0
+    },
+    {
+      "name": "TCGA-BRCA",
+      "examples": 325,
+      "accuracy": 0.9877
+    },
+    {
+      "name": "TCIA",
+      "examples": 1,
+      "accuracy": 1.0
+    }
+  ]
+}

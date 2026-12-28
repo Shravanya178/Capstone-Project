@@ -185,12 +185,7 @@ export interface SafetyAssessment {
     hematologic_function: OrganFunctionAssessment;
     reproductive_status: OrganFunctionAssessment;
   };
-  missing_safety_information: Array<{
-    parameter_name: string;
-    required_for_evaluation_of: string;
-    clinical_risk_if_unassessed: string;
-    status: string;
-  }>;
+  missing_safety_information: string[];
   dataset_limitations: string[];
 }
 
@@ -255,12 +250,22 @@ export interface TreatmentPlan {
   limitations: string[];
 }
 
+export interface StageResult {
+  stage_group: string;
+  complete: boolean;
+  descriptors: string;
+  rationale: string;
+}
+
 export interface AssessmentBundle {
+  staging: StageResult;
   patient_profile: PatientProfile;
   guideline_check: GuidelineCheckOutput;
   safety_assessment: SafetyAssessment;
   treatment_plan: TreatmentPlan;
   dicom_metadata?: Record<string, any>;
+  /** Present when the input was a dataset file: which record of it was assessed. */
+  ingestion?: { dataset: string; record_id: string; record_ids: string[]; source_text?: string };
 }
 
 export interface SampleCaseMeta {

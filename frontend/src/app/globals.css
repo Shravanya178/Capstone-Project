@@ -2,99 +2,53 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  --clinical-bg: #F5F6F3;
-  --clinical-surface: #FFFFFF;
-  --clinical-text: #24343B;
-  --clinical-secondary: #68777C;
-  --clinical-navy: #193B4A;
-  --clinical-teal: #4E8276;
-  --clinical-border: #DEE5E1;
-  --clinical-subtleGreen: #E7F0EA;
-  --clinical-warningAmber: #B78643;
-  --clinical-warningBg: #F6EEDC;
-  --clinical-criticalRed: #B54B4B;
-  --clinical-criticalBg: #F8E9E7;
-}
-
-html {
-  scroll-behavior: smooth;
-}
-
-body {
-  background-color: var(--clinical-bg);
-  color: var(--clinical-text);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "tnum";
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-}
-
-/* Custom scrollbar for high-density clinical data */
-::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
-}
-::-webkit-scrollbar-track {
-  background: #F0F2EE;
-}
-::-webkit-scrollbar-thumb {
-  background: #CBD6D0;
-  border-radius: 4px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #4E8276;
-}
-
-/* Tabular figures for clinical metrics and percentages */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Clinical Glassmorphism & Elevation */
-.clinical-glass {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(222, 229, 225, 0.7);
-}
-
-.clinical-card {
-  background: #FFFFFF;
-  border: 1px solid #DEE5E1;
-  border-radius: 0.5rem;
-  box-shadow: 0 1px 3px rgba(25, 59, 74, 0.04);
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.clinical-card-interactive {
-  background: #FFFFFF;
-  border: 1px solid #DEE5E1;
-  border-radius: 0.5rem;
-  box-shadow: 0 1px 3px rgba(25, 59, 74, 0.04);
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.clinical-card-interactive:hover {
-  border-color: #4E8276;
-  box-shadow: 0 8px 24px rgba(25, 59, 74, 0.09);
-  transform: translateY(-2px);
-}
+html { scroll-behavior: smooth; }
+/* Pages scroll vertically only: long code lines and long unbroken words wrap. */
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+body { overflow-wrap: break-word; }
+body { @apply bg-paper text-ink font-sans antialiased; font-variant-numeric: tabular-nums; }
+::selection { background: #FBE3EC; color: #17112E; }
+:focus-visible { outline: 2px solid #43339B; outline-offset: 2px; }
 
 @layer components {
-  .badge-primary {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-[#193B4A] text-white shadow-sm;
-  }
-  .badge-teal {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-[#E7F0EA] text-[#4E8276] border border-[#DEE5E1];
-  }
-  .badge-warning {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-[#F6EEDC] text-[#B78643] border border-[#DEE5E1];
-  }
-  .badge-critical {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-[#F8E9E7] text-[#B54B4B] border border-[#B54B4B]/30;
-  }
-  .badge-neutral {
-    @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-700 border border-gray-200;
-  }
+  .wrap { @apply mx-auto w-full max-w-[1240px] px-5 sm:px-8; }
+  .h-page { @apply text-[2rem] leading-[1.08] tracking-[-0.025em] font-bold sm:text-[2.6rem]; font-stretch: 112%; }
+  .h-sec { @apply text-lg font-bold tracking-tight; font-stretch: 108%; }
+  .wide { font-stretch: 122%; }
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45; }
+  .btn-solid { @apply btn bg-haem text-white hover:bg-haem-deep; }
+  .btn-line { @apply btn border border-ink/20 bg-sheet text-ink hover:border-ink; }
+  .field { @apply w-full rounded-lg border border-line bg-sheet px-3 py-2.5 text-sm outline-none transition-colors placeholder:text-quiet/60 focus:border-haem; }
+  .label { @apply mb-1.5 block text-[13px] font-semibold; }
+  .panel { @apply rounded-2xl border border-line bg-sheet; }
+  /* "Missing" is always dashed, never drawn as a normal value. */
+  .missing { @apply border border-dashed border-quiet/50 text-quiet; }
+  .mark-read { background: linear-gradient(transparent 12%, #FBE3EC 12%, #FBE3EC 90%, transparent 90%); box-decoration-break: clone; cursor: pointer; }
+  .mark-on { background: #C2437A; color: #fff; border-radius: 2px; }
+}
+
+/* A wide table turns into one block per row on narrow screens, each value under its column name. */
+@media screen and (max-width: 1023px) {
+  .stack, .stack tbody { display: block; }
+  .stack thead { display: none; }
+  .stack tr { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px 12px; padding: 14px 16px; }
+  .stack td { display: block; padding: 0; min-width: 0; }
+  .stack td[data-label]::before { content: attr(data-label); display: block; font-size: 11px; font-weight: 600; color: #6B6682; }
+  .stack td.stack-full { grid-column: 1 / -1; }
+}
+
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.rise { animation: rise .6s cubic-bezier(.16,1,.3,1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body { background: #fff; }
+  .no-print { display: none !important; }
+  .print-flat { border: 0 !important; box-shadow: none !important; padding: 0 !important; max-width: none !important; }
+  .keep { break-inside: avoid; }
 }

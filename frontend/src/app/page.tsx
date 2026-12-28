@@ -1,373 +1,261 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  Users,
-  FileCheck2,
-  AlertCircle,
-  CheckCircle2,
-  UserPlus,
-  ArrowRight,
-  Clock,
-  FileText,
-  ShieldAlert,
-  ChevronRight,
-  Search,
-  Filter,
-  Activity,
-  HeartPulse,
-  Sparkles,
-} from "lucide-react";
-import { PatientStore, PatientRecord } from "../services/patientStore";
+import PetTurn from "../components/PetTurn";
+import { Mark } from "../components/AppBar";
+import ReportText from "../components/ReportText";
+import { NucleiField, Membranes } from "../components/Stain";
+import rules from "../lib/rules.json";
+import model from "../lib/classifier.json";
 
-export default function ClinicalDashboardPage() {
-  const router = useRouter();
-  const [patients, setPatients] = useState<PatientRecord[]>([]);
-  const [searchQuery, setSearchQuery] = useState("");
+/* The worked example from section 4.3.12 of the project report. */
+const REPORT = `SURGICAL PATHOLOGY (synthetic example)
+Tumour size: 2.5 cm.
+ER: 85% positive.
+PR: 40% positive.
+HER2: IHC 2+.
+Ki-67: 25%.
+Nottingham grade 2.
+Clinical stage: cT2 N0 M0.`;
 
-  useEffect(() => {
-    setPatients(PatientStore.getPatients());
-  }, []);
+const span = (s: string) => ({ start: REPORT.indexOf(s), end: REPORT.indexOf(s) + s.length });
+const FOUND = [
+  ["2.5 cm", "Tumour size"], ["ER: 85% positive", "Estrogen receptor"], ["PR: 40% positive", "Progesterone receptor"],
+  ["HER2: IHC 2+", "HER2"], ["Ki-67: 25%", "Ki-67"], ["Nottingham grade 2", "Grade"], ["cT2 N0 M0", "Stage descriptors"],
+].map(([s, label]) => ({ id: s, label, ...span(s) }));
 
-  const totalPatients = patients.length;
-  const awaitingVerification = patients.filter((p) => p.status === "awaiting_verification").length;
-  const incompleteInfo = patients.filter((p) => p.status === "incomplete_info" || p.clinicalStaging.isIncomplete).length;
-  const completedAssessments = patients.filter((p) => p.status === "assessment_complete").length;
+const STEPS = [
+  { title: "Read the report", body: "Patterns pick out eight kinds of finding. Each keeps its exact position, so you can check it against the sentence it came from.", on: FOUND.map((f) => f.id) },
+  { title: "Interpret the markers", body: "ER and PR are positive at 1% or more. Ki-67 is high at 20% or more. HER2 at 2+ is equivocal, so it is not called either way.", on: ["ER: 85% positive", "PR: 40% positive", "HER2: IHC 2+", "Ki-67: 25%"] },
+  { title: "Group the stage", body: "cT2, N0 and M0 give anatomical stage IIA under AJCC 8th edition. If any of the three were missing, the answer would be Unknown.", on: ["2.5 cm", "cT2 N0 M0"] },
+  { title: "Ask the guidelines", body: "Five codified rules run against the findings. Here the HER2 reflex rule fires: order ISH or FISH before anyone considers anti-HER2 therapy.", on: ["HER2: IHC 2+"] },
+  { title: "Write the record", body: "Everything lands in one JSON record with rule identifiers, evidence and what is still missing, ready for a clinician to accept or reject.", on: [] },
+];
 
-  const filteredPatients = patients.filter(
-    (p) =>
-      p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      p.biomarkers.surrogateSubtype.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  const handleOpenPatientWorkspace = (patientId: string) => {
-    PatientStore.setActivePatientId(patientId);
-    router.push("/clinical-records");
-  };
-
+function Visual({ step }: { step: number }) {
+  if (step === 1)
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-6">
+        {([["ER", 85], ["PR", 40], ["Ki-67", 25]] as const).map(([l, p]) => (
+          <figure key={l} className="text-center"><NucleiField pct={p} label={l} size={128} /><figcaption className="mt-2 text-sm font-semibold">{l} {p}%</figcaption></figure>
+        ))}
+        <figure className="text-center"><Membranes score="2+" size={128} /><figcaption className="mt-2 text-sm font-semibold text-hold">HER2 2+ equivocal</figcaption></figure>
+      </div>
+    );
+  if (step === 2)
+    return (
+      <div className="text-center">
+        <p className="font-mono text-sm text-quiet">cT2 + cN0 + cM0</p>
+        <p className="mt-2 text-7xl font-extrabold tracking-tighter wide text-haem">IIA</p>
+        <p className="mt-2 text-sm text-quiet">AJCC 8th edition anatomical stage</p>
+      </div>
+    );
+  if (step === 3)
+    return (
+      <div className="max-w-md rounded-2xl border border-hold/40 bg-hold-soft p-5 text-hold">
+        <p className="font-mono text-xs">{rules.guidelines[4].id}</p>
+        <p className="mt-2 text-lg font-bold">{rules.guidelines[4].name}</p>
+        <p className="mt-2 text-sm">{rules.guidelines[4].action}</p>
+      </div>
+    );
+  if (step === 4)
+    return (
+      <pre className="w-full max-w-md rounded-2xl bg-ink p-5 font-mono text-xs leading-6 text-[#D9D4F5]">{`{
+  "er_status": "positive",
+  "her2_status": "equivocal",
+  "stage_group": "Stage IIA",
+  "molecular_subtype": "unknown",
+  "guideline": "ASCO-CAP-2018-HER2-REFLEX-005",
+  "manual_review_required": true
+}`}</pre>
+    );
   return (
-    <main className="w-full px-6 lg:px-10 py-6 space-y-6">
-      {/* 1. Header Banner & Quick Action */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#DEE5E1]">
+    <ul className="w-full max-w-md divide-y divide-line">
+      {FOUND.map((f) => (
+        <li key={f.id} className="flex justify-between gap-4 py-2.5 text-sm"><span className="text-quiet">{f.label}</span><span className="font-mono font-semibold">{f.id}</span></li>
+      ))}
+    </ul>
+  );
+}
+
+function Walkthrough() {
+  const [step, setStep] = useState(0);
+  const refs = useRef<Array<HTMLLIElement | null>>([]);
+  useEffect(() => {
+    const io = new IntersectionObserver(
+      (es) => es.forEach((e) => e.isIntersecting && setStep(Number((e.target as HTMLElement).dataset.i))),
+      { rootMargin: "-48% 0px -48% 0px" }
+    );
+    refs.current.forEach((r) => r && io.observe(r));
+    return () => io.disconnect();
+  }, []);
+  return (
+    <section id="how" className="border-y border-line bg-sheet py-20">
+      <div className="wrap">
+        <h2 className="max-w-3xl text-4xl font-bold leading-[1.05] tracking-tight wide sm:text-5xl">One report, followed all the way through</h2>
+        <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[1fr_1.15fr]">
+          <ol>
+            {STEPS.map((s, i) => (
+              <li key={s.title} data-i={i} ref={(el) => { refs.current[i] = el; }}
+                className={`flex min-h-[42vh] flex-col justify-center border-l-2 pl-6 transition-colors lg:min-h-[62vh] ${step === i ? "border-haem" : "border-line"}`}>
+                <h3 className={`text-2xl font-bold tracking-tight ${step === i ? "" : "text-quiet"}`}>{s.title}</h3>
+                <p className="mt-3 max-w-md leading-relaxed text-quiet">{s.body}</p>
+                <div className="mt-6 lg:hidden"><Visual step={i} /></div>
+              </li>
+            ))}
+          </ol>
+          <div className="hidden lg:block">
+            <div className="sticky top-10 flex h-[calc(100vh-5rem)] flex-col gap-4">
+              <div className="rounded-2xl border border-line bg-paper p-6">
+                <ReportText text={REPORT} marks={FOUND.filter((f) => STEPS[step].on.includes(f.id))} />
+              </div>
+              <div key={step} className="rise flex min-h-0 flex-1 items-center justify-center overflow-auto rounded-2xl border border-line p-6"><Visual step={step} /></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SafetyDemo() {
+  const [lvef, setLvef] = useState(62);
+  const [dvt, setDvt] = useState(false);
+  const [pre, setPre] = useState(false);
+  const drugs = [
+    { name: "Trastuzumab and pertuzumab", rule: lvef < 50 ? rules.safety[0].id : null },
+    { name: "Anthracyclines", rule: lvef < 50 ? rules.safety[1].id : null },
+    { name: "Tamoxifen", rule: dvt ? rules.safety[2].id : null },
+    { name: "Aromatase inhibitor alone", rule: pre ? rules.safety[4].id : null },
+  ];
+  return (
+    <section className="wrap py-24">
+      <div className="grid gap-10 lg:grid-cols-2">
         <div>
-          <div className="flex items-center space-x-2">
-            <h1 className="text-2xl font-bold text-[#193B4A] tracking-tight">
-              Oncology Clinical Dashboard
-            </h1>
-            <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#E7F0EA] text-[#4E8276] border border-[#DEE5E1]">
-              Live Service
-            </span>
+          <h2 className="text-4xl font-bold leading-[1.05] tracking-tight wide sm:text-5xl">Safety outranks the guideline</h2>
+          <p className="mt-4 max-w-md leading-relaxed text-quiet">Change the patient and watch the rules react. A blocked option is struck through and kept, with the rule that blocked it.</p>
+          <div className="mt-8 max-w-md space-y-5">
+            <label className="block">
+              <span className="flex justify-between text-sm font-semibold"><span>Heart function (LVEF)</span><span className={lvef < 50 ? "text-stop" : ""}>{lvef}%</span></span>
+              <input type="range" min={30} max={70} value={lvef} onChange={(e) => setLvef(+e.target.value)} className="mt-2 w-full accent-haem" />
+            </label>
+            <label className="flex items-center gap-3 text-sm font-semibold"><input type="checkbox" checked={dvt} onChange={(e) => setDvt(e.target.checked)} className="h-4 w-4 accent-haem" />Past deep vein thrombosis</label>
+            <label className="flex items-center gap-3 text-sm font-semibold"><input type="checkbox" checked={pre} onChange={(e) => setPre(e.target.checked)} className="h-4 w-4 accent-haem" />Premenopausal, no ovarian suppression</label>
           </div>
-          <p className="text-xs text-[#68777C] mt-1">
-            Patient-centric clinical decision support for breast oncology multidisciplinary tumor boards.
+        </div>
+        <ul className="self-center" aria-live="polite">
+          {drugs.map((d) => (
+            <li key={d.name} className={`border-b border-line py-5 transition-colors ${d.rule ? "text-stop" : ""}`}>
+              <p className={`text-2xl font-bold tracking-tight ${d.rule ? "line-through decoration-2" : ""}`}>{d.name}</p>
+              <p className="mt-1 font-mono text-xs">{d.rule ? `Blocked by ${d.rule}` : <span className="text-quiet">No rule fired for these inputs</span>}</p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+export default function Landing() {
+  return (
+    <div>
+      <header className="wrap flex h-20 items-center justify-between">
+        <Mark />
+        <nav className="flex items-center gap-5 text-sm font-semibold">
+          <a href="#how" className="hidden text-quiet hover:text-ink sm:block">How it works</a>
+          <Link href="/evidence" className="hidden text-quiet hover:text-ink sm:block">Method</Link>
+          <Link href="/login" className="btn-solid">Sign in</Link>
+        </nav>
+      </header>
+
+      <section className="wrap grid min-h-[calc(100svh-5rem)] items-center gap-6 pb-10 lg:grid-cols-[1.1fr_1fr]">
+        <div className="rise">
+          <h1 className="text-[2.9rem] font-extrabold leading-[0.98] tracking-[-0.035em] wide sm:text-7xl xl:text-[5rem]">
+            It reads the report.<span className="block text-haem">It shows why.</span>
+          </h1>
+          <p className="mt-6 max-w-lg text-lg leading-relaxed text-quiet">
+            Explainable, rule-based decision support for breast cancer. From pathology text to stage, guideline checks, safety flags and options, with the evidence attached to every step.
           </p>
-        </div>
-
-        <div className="flex items-center space-x-3">
-          <Link
-            href="/patients/new"
-            className="px-4 py-2 bg-[#193B4A] hover:bg-[#234D5F] text-white text-xs font-bold rounded-lg transition-all shadow-clinical-sm flex items-center space-x-2 active:scale-95"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Register New Patient</span>
-          </Link>
-          <Link
-            href="/clinical-records"
-            className="px-4 py-2 bg-white border border-[#DEE5E1] hover:bg-[#F5F6F3] text-[#193B4A] text-xs font-semibold rounded-lg transition-all flex items-center space-x-1.5 shadow-xs"
-          >
-            <FileText className="w-4 h-4 text-[#4E8276]" />
-            <span>Upload Reports</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* 2. Key Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        <div className="p-5 rounded-xl bg-white border border-[#DEE5E1] shadow-clinical-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-[#68777C] uppercase tracking-wider block mb-1">
-              Registered Patients
-            </span>
-            <div className="text-3xl font-extrabold text-[#193B4A] tabular-nums">
-              {totalPatients}
-            </div>
-            <div className="text-[11px] text-[#4E8276] font-medium mt-1">
-              Active oncology registry
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-[#F5F6F3] border border-[#DEE5E1] flex items-center justify-center text-[#193B4A]">
-            <Users className="w-6 h-6" />
+          <div className="mt-8 flex flex-wrap gap-3">
+            <Link href="/login" className="btn-solid px-6 py-3">Try it on a report</Link>
+            <a href="#how" className="btn-line px-6 py-3">See one case end to end</a>
           </div>
         </div>
+        <figure className="relative">
+          <PetTurn className="lg:h-[78vh]" />
+          <figcaption className="text-center text-xs leading-relaxed text-quiet">
+            Anonymised research PET from ACRIN-FLT-Breast (TCIA, CC BY 3.0). Drag to turn. The system reads reports, not images.
+          </figcaption>
+        </figure>
+      </section>
 
-        <div className="p-5 rounded-xl bg-white border border-[#DEE5E1] shadow-clinical-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-[#68777C] uppercase tracking-wider block mb-1">
-              Awaiting Verification
-            </span>
-            <div className="text-3xl font-extrabold text-[#B78643] tabular-nums">
-              {awaitingVerification}
-            </div>
-            <div className="text-[11px] text-[#B78643] font-medium mt-1">
-              NLP extraction ready for review
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-center text-[#B78643]">
-            <Clock className="w-6 h-6" />
-          </div>
+      <Walkthrough />
+      <SafetyDemo />
+
+      <section className="wrap grid gap-10 pb-24 md:grid-cols-[1.6fr_1fr]">
+        <div className="border-t-4 border-haem pt-5">
+          <h2 className="text-3xl font-bold tracking-tight wide">Built for the oncologist</h2>
+          <p className="mt-3 max-w-xl leading-relaxed text-quiet">Every case, every finding and every rule in one place. The oncologist checks what was read, records a decision on each option and signs the report.</p>
         </div>
-
-        <div className="p-5 rounded-xl bg-white border border-[#DEE5E1] shadow-clinical-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-[#68777C] uppercase tracking-wider block mb-1">
-              Incomplete Data / Gaps
-            </span>
-            <div className="text-3xl font-extrabold text-[#B54B4B] tabular-nums">
-              {incompleteInfo}
-            </div>
-            <div className="text-[11px] text-[#B54B4B] font-medium mt-1">
-              Missing baseline staging or labs
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-[#B54B4B]">
-            <AlertCircle className="w-6 h-6" />
-          </div>
+        <div className="border-t-4 border-line pt-5">
+          <h2 className="text-xl font-bold tracking-tight">Diagnostics send, and see nothing</h2>
+          <p className="mt-3 leading-relaxed text-quiet">Pathology, radiology and lab staff submit reports and get a receipt. No patient data is shown to them.</p>
         </div>
+      </section>
 
-        <div className="p-5 rounded-xl bg-white border border-[#DEE5E1] shadow-clinical-xs flex items-center justify-between">
-          <div>
-            <span className="text-[11px] font-bold text-[#68777C] uppercase tracking-wider block mb-1">
-              Assessments Completed
-            </span>
-            <div className="text-3xl font-extrabold text-[#4E8276] tabular-nums">
-              {completedAssessments}
-            </div>
-            <div className="text-[11px] text-[#4E8276] font-medium mt-1">
-              Guideline & safety evaluated
-            </div>
-          </div>
-          <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-[#4E8276]">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
+      <section className="relative isolate overflow-hidden bg-ink text-white">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/img/nuclei.webp" alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-55" />
+        <div className="absolute inset-0 -z-10 bg-gradient-to-r from-ink via-ink/75 to-transparent" />
+        <div className="wrap py-32">
+          <h2 className="max-w-2xl text-4xl font-bold leading-[1.05] tracking-tight wide sm:text-6xl">What it refuses to do</h2>
+          <dl className="mt-10 grid max-w-2xl gap-8">
+            {[
+              ["Assume a missing value is normal", "No LVEF on record means insufficient information, not a healthy heart."],
+              ["Rank treatments by a score", "Options are listed with their reasons. Priority stays with the clinical team."],
+              ["Decide on its own", "Every output is for review. A clinician accepts, modifies or rejects it."],
+            ].map(([t, d]) => (
+              <div key={t}><dt className="text-xl font-bold">{t}</dt><dd className="mt-1 text-white/70">{d}</dd></div>
+            ))}
+          </dl>
         </div>
-      </div>
+      </section>
 
-      {/* 3. Main Workspace Grid: Patient Table + Recent Activity */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* Left: Registered Patients Table */}
-        <div className="lg:col-span-8 bg-white border border-[#DEE5E1] rounded-xl shadow-clinical-xs overflow-hidden flex flex-col justify-between">
-          <div>
-            <div className="p-4 border-b border-[#DEE5E1] flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F5F6F3]">
-              <div className="flex items-center space-x-2">
-                <Users className="w-4 h-4 text-[#4E8276]" />
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#193B4A]">
-                  Active Oncology Cohort
-                </h2>
+      <section className="wrap grid items-center gap-10 py-24 lg:grid-cols-2">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/img/microscope.webp" alt="A researcher examining a slide under a microscope" className="h-full max-h-[520px] w-full rounded-3xl object-cover" />
+        <div>
+          <h2 className="text-4xl font-bold leading-[1.05] tracking-tight wide">Built on real research data, and honest about its limits</h2>
+          <dl className="mt-8 divide-y divide-line">
+            {[
+              ["1,034", "TCGA-BRCA pathology reports processed"],
+              ["4", "retrospective datasets through ingestion"],
+              ["5 / 11 / 8", "guideline rules, safety rules, treatment templates"],
+              [`${(model.accuracy * 100).toFixed(2)}%`, "Bio_ClinicalBERT agreement with rule-generated labels, not with pathologists"],
+            ].map(([n, t]) => (
+              <div key={t} className="flex items-baseline gap-6 py-4">
+                <dt className="w-32 shrink-0 text-2xl font-extrabold tracking-tight wide text-haem">{n}</dt>
+                <dd className="text-sm text-quiet">{t}</dd>
               </div>
-
-              {/* Search Bar */}
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 text-[#68777C] absolute left-2.5 top-2.5" />
-                <input
-                  type="text"
-                  placeholder="Search patient, ID, or subtype..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="text-xs pl-8 pr-3 py-1.5 bg-white border border-[#DEE5E1] rounded-md text-[#24343B] focus:outline-none focus:ring-1 focus:ring-[#4E8276] w-64 shadow-xs"
-                />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-[#F5F6F3]/50 text-[#68777C] uppercase text-[10px] font-bold border-b border-[#DEE5E1]">
-                  <tr>
-                    <th className="px-4 py-3">Patient ID & Name</th>
-                    <th className="px-4 py-3">Age / Sex</th>
-                    <th className="px-4 py-3">Surrogate Subtype</th>
-                    <th className="px-4 py-3">cTNM Stage</th>
-                    <th className="px-4 py-3">Workflow Status</th>
-                    <th className="px-4 py-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#DEE5E1]">
-                  {filteredPatients.map((p) => {
-                    const isComplete = p.status === "assessment_complete";
-                    const isAwaiting = p.status === "awaiting_verification";
-                    const isIncomplete = p.clinicalStaging.isIncomplete;
-
-                    return (
-                      <tr
-                        key={p.id}
-                        className="hover:bg-[#F5F6F3] transition-colors cursor-pointer"
-                        onClick={() => handleOpenPatientWorkspace(p.id)}
-                      >
-                        <td className="px-4 py-3.5">
-                          <div className="font-bold text-[#193B4A]">{p.name}</div>
-                          <div className="text-[11px] font-mono text-[#68777C]">{p.id}</div>
-                        </td>
-                        <td className="px-4 py-3.5 text-[#24343B]">
-                          {p.age} yo / {p.sex}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span
-                            className={`px-2 py-0.5 rounded text-[11px] font-semibold border ${
-                              p.biomarkers.surrogateSubtype.includes("Luminal A")
-                                ? "bg-emerald-50 text-emerald-800 border-emerald-200"
-                                : p.biomarkers.surrogateSubtype.includes("Equivocal")
-                                ? "bg-amber-50 text-amber-800 border-amber-300"
-                                : p.biomarkers.surrogateSubtype.includes("Triple-Negative")
-                                ? "bg-rose-50 text-rose-800 border-rose-200"
-                                : "bg-teal-50 text-teal-800 border-teal-200"
-                            }`}
-                          >
-                            {p.biomarkers.surrogateSubtype}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3.5 font-semibold text-[#193B4A]">
-                          {p.clinicalStaging.stageGroup}
-                        </td>
-                        <td className="px-4 py-3.5">
-                          {isComplete && (
-                            <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>Ready for Review</span>
-                            </span>
-                          )}
-                          {isAwaiting && (
-                            <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-300">
-                              <Clock className="w-3 h-3 text-amber-600" />
-                              <span>Verify NLP Data</span>
-                            </span>
-                          )}
-                          {p.status === "awaiting_documents" && (
-                            <span className="inline-flex items-center space-x-1 text-[11px] font-semibold text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
-                              <span>Upload Needed</span>
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenPatientWorkspace(p.id);
-                            }}
-                            className="px-2.5 py-1 rounded bg-[#F5F6F3] hover:bg-[#193B4A] hover:text-white border border-[#DEE5E1] text-xs font-semibold text-[#193B4A] transition-all flex items-center space-x-1 ml-auto"
-                          >
-                            <span>Open</span>
-                            <ChevronRight className="w-3 h-3" />
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="p-3 border-t border-[#DEE5E1] bg-[#F5F6F3] text-[11px] text-[#68777C] flex items-center justify-between">
-            <span>Showing {filteredPatients.length} patients in clinic queue</span>
-            <span className="font-medium text-[#4E8276]">Synthetic Clinical Demo Cohort</span>
-          </div>
+            ))}
+          </dl>
+          <Link href="/evidence" className="btn-line mt-6">Read the method and limitations</Link>
         </div>
+      </section>
 
-        {/* Right: Feed of Recently Uploaded Reports & Critical Safety Alerts */}
-        <div className="lg:col-span-4 space-y-6">
-          {/* Recently Uploaded Reports */}
-          <div className="bg-white border border-[#DEE5E1] rounded-xl p-5 shadow-clinical-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#DEE5E1]">
-              <div className="flex items-center space-x-2">
-                <FileText className="w-4 h-4 text-[#4E8276]" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#193B4A]">
-                  Recently Uploaded Reports
-                </h3>
-              </div>
-              <span className="text-[10px] text-[#68777C] font-mono">Today</span>
-            </div>
-
-            <div className="space-y-3">
-              <div className="p-3 rounded-lg bg-[#F5F6F3] border border-[#DEE5E1] text-xs">
-                <div className="flex items-center justify-between font-bold text-[#193B4A]">
-                  <span>Left_Breast_Core_Biopsy_Pathology.pdf</span>
-                  <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 rounded border border-emerald-200">
-                    Extracted
-                  </span>
-                </div>
-                <div className="text-[11px] text-[#68777C] mt-1">
-                  Patient: Margaret Sullivan (BC-2026-0842)
-                </div>
-                <div className="text-[10px] text-[#4E8276] mt-1 flex items-center space-x-1">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>8 entities mapped with 98% avg confidence</span>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#F5F6F3] border border-[#DEE5E1] text-xs">
-                <div className="flex items-center justify-between font-bold text-[#193B4A]">
-                  <span>Right_Breast_Core_Needle_Biopsy.pdf</span>
-                  <span className="text-[10px] text-amber-800 bg-amber-50 px-1.5 rounded border border-amber-300">
-                    Needs Verify
-                  </span>
-                </div>
-                <div className="text-[11px] text-[#68777C] mt-1">
-                  Patient: Elena Rostova (BC-2026-0914)
-                </div>
-                <div className="text-[10px] text-amber-700 mt-1 flex items-center space-x-1">
-                  <Clock className="w-3 h-3" />
-                  <span>HER2 2+ Equivocal reflex testing identified</span>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg bg-[#F5F6F3] border border-[#DEE5E1] text-xs">
-                <div className="flex items-center justify-between font-bold text-[#193B4A]">
-                  <span>Bilateral_Diagnostic_Mammogram_and_US.pdf</span>
-                  <span className="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 rounded border border-emerald-200">
-                    Verified
-                  </span>
-                </div>
-                <div className="text-[11px] text-[#68777C] mt-1">
-                  Patient: Margaret Sullivan (BC-2026-0842)
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Pending Clinical Reviews & Safety Overrides */}
-          <div className="bg-white border border-[#DEE5E1] rounded-xl p-5 shadow-clinical-xs space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#DEE5E1]">
-              <div className="flex items-center space-x-2">
-                <ShieldAlert className="w-4 h-4 text-[#B54B4B]" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-[#193B4A]">
-                  Active Safety Overrides
-                </h3>
-              </div>
-              <span className="text-[10px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded border border-rose-200">
-                Action Required
-              </span>
-            </div>
-
-            <div className="p-3.5 rounded-lg bg-[#F8E9E7] border border-[#B54B4B] text-xs text-[#B54B4B] space-y-1">
-              <div className="font-bold flex items-center justify-between">
-                <span>Cardiotoxicity Override (LVEF 42%)</span>
-                <span className="text-[10px] font-mono">BC-2026-1022</span>
-              </div>
-              <p className="text-[11px] text-[#24343B] leading-snug">
-                Priya Sharma has documented LVEF 42% &le; 45%. Anthracyclines and Trastuzumab are flagged with absolute contraindications.
-              </p>
-              <Link
-                href="/decision-support"
-                className="text-[11px] font-bold text-[#B54B4B] hover:underline block pt-1"
-              >
-                Inspect Safety Firewall →
-              </Link>
-            </div>
-          </div>
+      <footer className="relative isolate overflow-hidden bg-ink text-white">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/img/lab.webp" alt="" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-25" />
+        <div className="wrap py-24">
+          <p className="max-w-2xl text-3xl font-bold leading-tight tracking-tight wide sm:text-5xl">Open a case and follow the evidence.</p>
+          <Link href="/login" className="btn mt-8 bg-white px-6 py-3 text-ink">Sign in</Link>
+          <p className="mt-16 max-w-3xl text-sm leading-relaxed text-white/70">
+            Shravanya Andhale, Nikhil Kadam, Sanket Patil and Khushi Shukla. Guided by Dr. Asma Parveen I. Siddavatam, Department of Information Technology, VESIT, Mumbai.
+          </p>
+          <p className="mt-3 text-xs text-white/50">Research prototype. Not for clinical use. Photographs from Unsplash.</p>
         </div>
-      </div>
-    </main>
+      </footer>
+    </div>
   );
 }

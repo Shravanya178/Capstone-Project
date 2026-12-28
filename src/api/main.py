@@ -14,11 +14,13 @@ import uuid
 import tempfile
 from datetime import datetime, timezone
 
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Query
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Query, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from src.api import auth, inbox
 from src.api.service import CDSSService
+from src.integration.table_ingestion import assess_table
 
 app = FastAPI(
     title="Breast Cancer Clinical Decision Support System (CDSS) API",
@@ -49,6 +51,86 @@ class ProfileAssessmentRequest(BaseModel):
     candidate_medications: Optional[List[str]] = Field(None, description="Optional list of candidate oncology medications.")
 
 
+ONCOLOGIST = [Depends(auth.oncologist_only)]
+
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., max_length=80)
+    password: str = Field(..., max_length=200)
+
+
+@app.post("/api/v1/auth/login")
+def sign_in(req: LoginRequest) -> Dict[str, Any]:
+    return auth.login(req.username, req.password)
+
+
+@app.post("/api/v1/uploads")
+async def send_report(
+    case_id: str = Form(..., max_length=40),
+    date_of_birth: str = Form(..., max_length=10),
+    category: str = Form(..., max_length=60),
+    text: str = Form("", max_length=200_000),
+    file: Optional[UploadFile] = File(None),
+    user: Dict[str, str] = Depends(auth.current_user),
+) -> Dict[str, Any]:
+    """Any signed-in user may send a report. The reply confirms receipt and shows nothing else."""
+    name = f"{category}.txt"
+    if file is not None and file.filename:
+        name = os.path.basename(file.filename)[:120]
+        content = await file.read(5_000_001)
+        if len(content) > 5_000_000:
+            raise HTTPException(status_code=413, detail="Reports are limited to 5 MB.")
+        extension = os.path.splitext(name)[1].lower()
+        if extension == ".txt":
+            text = content.decode("utf-8", errors="replace")
+        elif extension == ".dcm":
+            try:
+                parsed = service.parse_dicom_sr_file(content, name)
+            except Exception:
+                raise HTTPException(status_code=400, detail="This file is not a DICOM Structured Report.")
+            text = "\n".join(f"{o['concept'].replace('_', ' ')}: {o['raw_value']}" for o in parsed["observations"])
+        else:
+            raise HTTPException(status_code=400, detail="Send a .txt report or a DICOM Structured Report (.dcm).")
+    if not text.strip():
+        raise HTTPException(status_code=400, detail="The report is empty.")
+
+    entry = inbox.add(case_id=case_id.strip().upper(), date_of_birth=date_of_birth, category=category,
+                      name=name, text=text.strip(), sent_by=user["name"])
+    auth.log("uploaded a report", user["name"], entry["case_id"])
+    return {"receipt": entry["id"], "received_at": entry["received_at"]}
+
+
+@app.get("/api/v1/uploads", dependencies=ONCOLOGIST)
+def incoming_reports() -> List[Dict[str, Any]]:
+    return inbox.pending()
+
+
+@app.delete("/api/v1/uploads/{upload_id}")
+def clear_upload(upload_id: str, case_id: str = Query("", max_length=40),
+                 user: Dict[str, str] = Depends(auth.oncologist_only)) -> Dict[str, bool]:
+    """Removes a report from the inbox once it has been filed or dismissed."""
+    if not inbox.remove(upload_id):
+        raise HTTPException(status_code=404, detail="That report is no longer waiting.")
+    auth.log("filed a report" if case_id else "dismissed a report", user["name"], case_id)
+    return {"ok": True}
+
+
+class ActivityRequest(BaseModel):
+    action: str = Field(..., max_length=80)
+    case_id: str = Field("", max_length=40)
+
+
+@app.post("/api/v1/audit")
+def record_activity(req: ActivityRequest, user: Dict[str, str] = Depends(auth.oncologist_only)) -> Dict[str, bool]:
+    auth.log(req.action, user["name"], req.case_id)
+    return {"ok": True}
+
+
+@app.get("/api/v1/audit", dependencies=ONCOLOGIST)
+def read_activity() -> List[Dict[str, str]]:
+    return auth.activity()
+
+
 @app.get("/health")
 def health_check() -> Dict[str, Any]:
     """Basic health check and system heartbeat."""
@@ -74,13 +156,13 @@ def get_capabilities() -> Dict[str, Any]:
     return service.get_capabilities()
 
 
-@app.get("/api/v1/sample-cases")
+@app.get("/api/v1/sample-cases", dependencies=ONCOLOGIST)
 def list_sample_cases() -> List[Dict[str, Any]]:
     """Lists pre-configured clinical sample scenarios."""
     return service.list_sample_cases()
 
 
-@app.get("/api/v1/sample-cases/{case_id}")
+@app.get("/api/v1/sample-cases/{case_id}", dependencies=ONCOLOGIST)
 def get_sample_case_assessment(case_id: str) -> Dict[str, Any]:
     """Executes the full pipeline for a designated sample clinical scenario."""
     try:
@@ -91,7 +173,7 @@ def get_sample_case_assessment(case_id: str) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=f"Pipeline execution error: {str(e)}")
 
 
-@app.post("/api/v1/assessments/text")
+@app.post("/api/v1/assessments/text", dependencies=ONCOLOGIST)
 def assess_clinical_text(req: TextAssessmentRequest) -> Dict[str, Any]:
     """
     Ingests raw clinical text, performs NLP entity extraction and subtyping,
@@ -105,7 +187,7 @@ def assess_clinical_text(req: TextAssessmentRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=500, detail=f"Text assessment failed: {str(e)}")
 
 
-@app.post("/api/v1/assessments/profile")
+@app.post("/api/v1/assessments/profile", dependencies=ONCOLOGIST)
 def assess_patient_profile(req: ProfileAssessmentRequest) -> Dict[str, Any]:
     """
     Directly evaluates a structured canonical patient profile against guidelines,
@@ -120,8 +202,21 @@ def assess_patient_profile(req: ProfileAssessmentRequest) -> Dict[str, Any]:
         raise HTTPException(status_code=422, detail=f"Schema or evaluation failure: {str(e)}")
 
 
-@app.post("/api/v1/assessments/upload")
-async def upload_and_assess_file(file: UploadFile = File(...)) -> Dict[str, Any]:
+class ClassifyRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=50_000)
+
+
+@app.post("/api/v1/nlp/classify", dependencies=ONCOLOGIST)
+def classify_text(req: ClassifyRequest) -> Dict[str, Any]:
+    """Auxiliary Bio_ClinicalBERT labels for the findings the rules read."""
+    try:
+        return {"findings": service.classify_with_transformer(req.text)}
+    except RuntimeError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+
+
+@app.post("/api/v1/assessments/upload", dependencies=ONCOLOGIST)
+async def upload_and_assess_file(file: UploadFile = File(...), record: Optional[str] = Form(None)) -> Dict[str, Any]:
     """
     Ingests an uploaded clinical file (.xlsx, .csv, .txt), runs appropriate loaders,
     and returns the full assessment bundle.
@@ -174,39 +269,11 @@ async def upload_and_assess_file(file: UploadFile = File(...)) -> Dict[str, Any]
         tmp_path = tmp.name
 
     try:
-        # Check if TCIA workbook format
-        if ext == ".xlsx":
-            try:
-                import pandas as pd
-                xl = pd.ExcelFile(tmp_path)
-                if "TCIA-Breast-clinical-data" in filename or len(xl.sheet_names) == 1:
-                    from src.ingestion.tcia_breast_diagnosis_loader import TCIABreastDiagnosisLoader
-                    loader = TCIABreastDiagnosisLoader(tmp_path)
-                    df = loader.load()
-                    all_obs = loader.to_clinical_observations()
-                    first_pat = df.iloc[0]["patient_id"]
-                    pat_obs = [o for o in all_obs if o["provenance"]["source_record_id"] == first_pat]
-                    pat_row = df.iloc[0]
-                    profile = service.profile_generator.build_profile(
-                        patient_id=f"TCIA_{first_pat}",
-                        source_dataset=loader.DATASET_NAME,
-                        source_patient_id=first_pat,
-                        observations=pat_obs,
-                        laterality=pat_row["pathology_laterality_raw"],
-                        histologic_type=pat_row["diagnosis_raw"],
-                        er_raw=pat_row["er_raw"],
-                        pr_raw=pat_row["pr_raw"],
-                        her2_raw=pat_row["her2_raw"],
-                        ki67_raw=pat_row["ki67_raw"],
-                    )
-                    return service.pipeline.process_patient_profile(profile)
-            except Exception:
-                pass  # Fallback to general processing
-
-        raise HTTPException(
-            status_code=422,
-            detail=f"Uploaded table '{filename}' did not match recognized cohort schema. Please submit standard TCIA, I-SPY-1, or plain text synoptic reports.",
-        )
+        return assess_table(service, tmp_path, ext, record)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to process table: {str(e)}")
     finally:
         if os.path.exists(tmp_path):
             try:
@@ -215,7 +282,7 @@ async def upload_and_assess_file(file: UploadFile = File(...)) -> Dict[str, Any]
                 pass
 
 
-@app.post("/api/v1/dicom-sr/parse")
+@app.post("/api/v1/dicom-sr/parse", dependencies=ONCOLOGIST)
 async def parse_dicom_sr_endpoint(file: UploadFile = File(...)) -> Dict[str, Any]:
     """
     Dedicated endpoint for DICOM Structured Report (SR) validation and tree parsing.

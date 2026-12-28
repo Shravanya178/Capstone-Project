@@ -116,6 +116,16 @@ class MedicationRuleEvaluator:
         if "paclitaxel" in meds_text or "docetaxel" in meds_text or "taxane" in meds_text:
             hematologic = organ_assessments.get("hematologic", {})
             anc = hematologic.get("anc")
+            platelets = hematologic.get("platelets")
+            if (anc is None or anc >= 1500) and platelets is not None and platelets < 100000:
+                rule = ContraindicationRegistry.get_rule_by_id("RULE-SAFE-TAXANE-NEUTRO-006")
+                if rule:
+                    findings.append(cls._build_finding(
+                        rule,
+                        actual_value=f"Platelets {platelets}/uL",
+                        explanation=f"Baseline platelet count is {platelets}/uL (< 100,000/uL threshold). Cytotoxic taxane therapy requires adequate marrow reserve.",
+                        status="requires_monitoring"
+                    ))
             if anc is not None and anc < 1500:
                 rule = ContraindicationRegistry.get_rule_by_id("RULE-SAFE-TAXANE-NEUTRO-006")
                 if rule:
@@ -139,6 +149,39 @@ class MedicationRuleEvaluator:
                         explanation=f"Renal clearance ({crcl} mL/min) is compromised. Cisplatin is contraindicated; Carboplatin dosing requires strict GFR capping.",
                         status="confirmed_contraindication" if "cisplatin" in meds_text else "precaution_noted"
                     ))
+
+        def number(concept: str):
+            try:
+                return float(obs_map[concept][0].get("normalized_value"))
+            except (KeyError, TypeError, ValueError):
+                return None
+
+        def add_rule(rule_id: str, actual: str, explanation: str, status: str):
+            rule = ContraindicationRegistry.get_rule_by_id(rule_id)
+            if rule:
+                findings.append(cls._build_finding(rule, actual_value=actual, explanation=explanation, status=status))
+
+        # Taxane neuropathy (Grade 2 or higher)
+        grade = number("peripheral_neuropathy_grade")
+        if grade is not None and grade >= 2 and ("paclitaxel" in meds_text or "docetaxel" in meds_text or "taxane" in meds_text):
+            add_rule("RULE-SAFE-TAXANE-NEURO-007", f"Neuropathy grade {grade:g}",
+                     f"Pre-existing grade {grade:g} peripheral neuropathy raises the risk of disabling neurotoxicity with taxanes.",
+                     "precaution_noted")
+
+        # Ribociclib QTc prolongation
+        qtc = number("qtc_interval_ms")
+        if qtc is not None and qtc > 450 and "ribociclib" in meds_text:
+            add_rule("RULE-SAFE-CDK46-QTc-008", f"QTc {qtc:g} ms",
+                     f"Baseline QTc is {qtc:g} ms, above the 450 ms threshold for ribociclib.",
+                     "confirmed_contraindication")
+
+        # Pembrolizumab with active autoimmune disease
+        autoimmune = obs_map.get("autoimmune_disease_status")
+        if autoimmune and "pembrolizumab" in meds_text:
+            if str(autoimmune[0].get("normalized_value")).lower() in {"active", "positive", "present", "documented"}:
+                add_rule("RULE-SAFE-PEMBRO-AUTOIMMUNE-009", "Active autoimmune disease",
+                         "Active systemic autoimmune disease: immune checkpoint inhibition can provoke a severe flare.",
+                         "precaution_noted")
 
         # 7. Pregnancy Check across all systemic therapies
         reproductive = organ_assessments.get("reproductive", {})

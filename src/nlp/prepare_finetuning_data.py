@@ -10,6 +10,7 @@ zero data leakage across training and evaluation splits.
 """
 
 from typing import Dict, Any, List, Tuple
+import csv
 import os
 import re
 import json
@@ -23,6 +24,8 @@ from src.ingestion.ispy1_loader import ISPY1Loader
 from src.nlp.text_preprocessor import ClinicalTextPreprocessor
 from src.nlp.rule_extractor import ClinicalRuleExtractor
 
+
+ACRIN_PATHOLOGY_FORM = os.path.join("acrin_flt_breast", "clinical", "PM.csv")
 
 # Standard 12-class breast oncology observation taxonomy
 LABEL_TO_ID: Dict[str, int] = {
@@ -151,6 +154,56 @@ class ClinicalFinetuningDataPreparer:
 
         return examples
 
+    def extract_from_acrin_flt(self, pathology_form: str = ACRIN_PATHOLOGY_FORM) -> List[Dict[str, Any]]:
+        """
+        ACRIN-FLT-Breast (TCIA, CC BY 3.0) records pathology as coded case-report fields,
+        not as reports. The labels are clinician-recorded; the sentences are written here
+        from those codes, so they add patients and labels but very little new language.
+        """
+        if not os.path.exists(pathology_form):
+            print(f"ACRIN-FLT pathology form not found at {pathology_form}; skipping.")
+            return []
+
+        def status(word: str, label: str, names: List[Tuple[str, str]]):
+            return [(sentence.format(word), mention.format(word), label) for sentence, mention in names]
+
+        er_phrases = [("Estrogen receptor status: {}.", "Estrogen receptor status: {}"),
+                      ("The tumor is ER {}.", "ER {}"), ("ER: {} by immunohistochemistry.", "ER: {}")]
+        her2_phrases = [("HER2 status: {}.", "HER2 status: {}"),
+                        ("The tumor is HER2 {}.", "HER2 {}"), ("HER2/neu: {}.", "HER2/neu: {}")]
+        grade_phrases = [("Nottingham grade {}.", "Nottingham grade {}"),
+                         ("Histologic grade {} of 3.", "Histologic grade {}"), ("Overall Nottingham grade: {}.", "Nottingham grade: {}")]
+        type_phrases = [("Core needle biopsy: {}.", "{}"), ("Diagnosis: {}.", "{}"), ("Findings consistent with {}.", "{}")]
+        histology = {"2": ("invasive ductal carcinoma", "HISTOLOGY_IDC"), "3": ("invasive lobular carcinoma", "HISTOLOGY_ILC")}
+
+        examples: List[Dict[str, Any]] = []
+        with open(pathology_form, "r", encoding="utf-8", errors="replace", newline="") as handle:
+            for index, row in enumerate(csv.DictReader(handle)):
+                found = []  # (concept, choices)
+                if row.get("pme48") in {"1", "2"}:
+                    word, label = ("positive", "ER_POSITIVE") if row["pme48"] == "2" else ("negative", "ER_NEGATIVE")
+                    found.append(("er_status", status(word, label, er_phrases)))
+                if row.get("pme50") in {"1", "2"}:
+                    word, label = ("positive", "HER2_POSITIVE") if row["pme50"] == "2" else ("negative", "HER2_NEGATIVE")
+                    found.append(("her2_status", status(word, label, her2_phrases)))
+                if row.get("pme53") in {"1", "2", "3"}:
+                    found.append(("histologic_grade", status(row["pme53"], f"GRADE_{row['pme53']}", grade_phrases)))
+                if row.get("pme51") in histology:
+                    name, label = histology[row["pme51"]]
+                    found.append(("histologic_diagnosis", status(name, label, type_phrases)))
+
+                for concept, choices in found:
+                    sentence, mention, label = choices[index % len(choices)]
+                    examples.append({
+                        "patient_id": f"ACRIN_{row['cn']}",
+                        "text": f"{sentence} [SEP] {mention}",
+                        "label": LABEL_TO_ID[label],
+                        "label_name": label,
+                        "concept": concept,
+                        "source_dataset": "ACRIN_FLT",
+                    })
+        return examples
+
     def extract_from_clinical_notes_benign(self) -> List[Dict[str, Any]]:
         """Augments with confirmed benign and normal breast findings to calibrate negative classes."""
         benign_snippets = [
@@ -190,10 +243,11 @@ class ClinicalFinetuningDataPreparer:
         all_examples: List[Dict[str, Any]] = []
         all_examples.extend(self.extract_from_tcga_brca())
         all_examples.extend(self.extract_from_tcia_impressions())
+        all_examples.extend(self.extract_from_acrin_flt())
         all_examples.extend(self.extract_from_clinical_notes_benign())
 
         # Collect unique patients
-        patient_ids = list({ex["patient_id"] for ex in all_examples})
+        patient_ids = sorted({ex["patient_id"] for ex in all_examples})
         random.shuffle(patient_ids)
 
         n_total = len(patient_ids)
@@ -218,6 +272,10 @@ class ClinicalFinetuningDataPreparer:
             "test_examples": len(test_set),
             "test_patients": len(test_patients),
             "classes": LABEL_TO_ID,
+            "examples_by_source": {
+                source: sum(ex["source_dataset"] == source for ex in all_examples)
+                for source in sorted({ex["source_dataset"] for ex in all_examples})
+            },
         }
 
         dataset_payload = {
